@@ -1,0 +1,99 @@
+diff --git a/setup.py b/setup.py
+index 3d499983f..e07b2fd4f 100644
+--- a/setup.py
++++ b/setup.py
+@@ -15,22 +15,22 @@ if sys.version_info < (3, 5):
+     sys.exit(1)
+ 
+ install_requires = [
+-    'sphinxcontrib-applehelp',
+-    'sphinxcontrib-devhelp',
++    'sphinxcontrib-applehelp<=1.0.7',
++    'sphinxcontrib-devhelp<=1.0.5',
+     'sphinxcontrib-jsmath',
+-    'sphinxcontrib-htmlhelp',
+-    'sphinxcontrib-serializinghtml',
+-    'sphinxcontrib-qthelp',
+-    'Jinja2>=2.3',
++    'sphinxcontrib-htmlhelp<=2.0.4',
++    'sphinxcontrib-serializinghtml<=1.1.9',
++    'sphinxcontrib-qthelp<=1.0.6',
++    'Jinja2<3.0',
+     'Pygments>=2.0',
+     'docutils>=0.12',
+     'snowballstemmer>=1.1',
+     'babel>=1.3',
+-    'alabaster>=0.7,<0.8',
++    'alabaster>=0.7,<0.7.12',
+     'imagesize',
+     'requests>=2.5.0',
+     'setuptools',
+-    'packaging',
++    'packaging', 'markupsafe<=2.0.1',
+ ]
+ 
+ extras_require = {
+diff --git a/sphinx/application.py b/sphinx/application.py
+index d84a2c975..47d688cdb 100644
+--- a/sphinx/application.py
++++ b/sphinx/application.py
+@@ -564,7 +564,13 @@ class Sphinx:
+            Added the support for keyword arguments giving visit functions.
+         """
+         logger.debug('[app] adding node: %r', (node, kwargs))
+-        if not override and docutils.is_node_registered(node):
++        # Only warn if Sphinx itself has previously registered this *same*
++        # node class.  Some nodes (for example ``meta``) are provided by
++        # docutils already; re-registering such builtins is benign and should
++        # not emit a warning (see tests that expect a clean warning stream).
++        if (not override and
++                docutils.is_node_registered(node) and
++                node in docutils.additional_nodes):
+             logger.warning(__('node class %r is already registered, '
+                               'its visitors will be overridden'),
+                            node.__name__, type='app', subtype='add_node')
+diff --git a/sphinx/ext/autodoc/mock.py b/sphinx/ext/autodoc/mock.py
+index 98a3a3a96..74a04f08b 100644
+--- a/sphinx/ext/autodoc/mock.py
++++ b/sphinx/ext/autodoc/mock.py
+@@ -68,12 +68,24 @@ class _MockObject:
+         return self.__display_name__
+ 
+ 
+-def _make_subclass(name: str, module: str, superclass: Any = _MockObject,
++def _make_subclass(name: Any, module: str, superclass: Any = _MockObject,
+                    attributes: Any = None) -> Any:
+-    attrs = {'__module__': module, '__display_name__': module + '.' + name}
++    # ``name`` can be a non-string object (for example a ``TypeVar`` when
++    # generics are involved).  For mocking purposes, we only need a readable
++    # string, so coerce it to text before using it as the class name and for
++    # the display name.
++    if isinstance(name, str):
++        cls_name = name
++    else:
++        cls_name = getattr(name, '__name__', str(name))
++
++    attrs = {
++        '__module__': module,
++        '__display_name__': '%s.%s' % (module, cls_name),
++    }
+     attrs.update(attributes or {})
+ 
+-    return type(name, (superclass,), attrs)
++    return type(cls_name, (superclass,), attrs)
+ 
+ 
+ class _MockModule(ModuleType):
+diff --git a/tox.ini b/tox.ini
+index d9f040544..bf39854b6 100644
+--- a/tox.ini
++++ b/tox.ini
+@@ -28,7 +28,7 @@ extras =
+ setenv =
+     PYTHONWARNINGS = all,ignore::ImportWarning:importlib._bootstrap_external,ignore::DeprecationWarning:site,ignore::DeprecationWarning:distutils
+ commands=
+-    pytest --durations 25 {posargs}
++    pytest -rA --durations 25 {posargs}
+ 
+ [testenv:flake8]
+ basepython = python3

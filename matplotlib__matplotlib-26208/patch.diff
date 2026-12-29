@@ -1,0 +1,80 @@
+diff --git a/lib/matplotlib/axes/_base.py b/lib/matplotlib/axes/_base.py
+index 5203e3232c..75d2419e2e 100644
+--- a/lib/matplotlib/axes/_base.py
++++ b/lib/matplotlib/axes/_base.py
+@@ -2460,10 +2460,20 @@ class _AxesBase(martist.Artist):
+         """
+         # Collections are deliberately not supported (yet); see
+         # the TODO note in artists.py.
++        # Remember the previous data limits so that if no supported artists
++        # contribute new limits but collections are present (which are not
++        # handled by relim), we can preserve the existing limits instead of
++        # resetting them to a null Bbox.
++        old_points = self.dataLim.get_points().copy()
++        old_minpos = self.dataLim.minpos.copy()
++        old_ignore = self.dataLim._ignore
++
+         self.dataLim.ignore(True)
+         self.dataLim.set_points(mtransforms.Bbox.null().get_points())
+         self.ignore_existing_data_limits = True
+ 
++        has_collection = False
++
+         for artist in self._children:
+             if not visible_only or artist.get_visible():
+                 if isinstance(artist, mlines.Line2D):
+@@ -2472,6 +2482,17 @@ class _AxesBase(martist.Artist):
+                     self._update_patch_limits(artist)
+                 elif isinstance(artist, mimage.AxesImage):
+                     self._update_image_limits(artist)
++                elif isinstance(artist, mcoll.Collection):
++                    has_collection = True
++
++        if self.ignore_existing_data_limits and has_collection:
++            # No supported artists contributed new limits, but there are
++            # collections present (which are not handled by relim).  Preserve
++            # the previous data limits, which were likely set when the
++            # collections were added.
++            self.dataLim.set_points(old_points)
++            self.dataLim._minpos = old_minpos
++            self.dataLim._ignore = old_ignore
+ 
+     def update_datalim(self, xys, updatex=True, updatey=True):
+         """
+diff --git a/repro_stackplot_twinx.png b/repro_stackplot_twinx.png
+new file mode 100644
+index 0000000000..a8688d9de9
+Binary files /dev/null and b/repro_stackplot_twinx.png differ
+diff --git a/repro_stackplot_twinx.py b/repro_stackplot_twinx.py
+new file mode 100644
+index 0000000000..f915cd595c
+--- /dev/null
++++ b/repro_stackplot_twinx.py
+@@ -0,0 +1,27 @@
++import matplotlib
++matplotlib.use("Agg")
++import matplotlib.pyplot as plt
++
++def print_datalim(*axes):
++    for ax in axes:
++        print(ax.dataLim.intervaly, end=" / ")
++    print()
++
++df1_index = ['16 May', '17 May']
++df1_values = [-22.717708333333402, 26.584999999999937]
++df2_values = [-0.08501399999999998, -2.9833019999999966]
++
++fig, ax1 = plt.subplots()
++ax1.stackplot(df1_index, df1_values)
++print("after ax1.stackplot")
++print_datalim(ax1)
++
++ax2 = ax1.twinx()
++print("after ax1.twinx()")
++print_datalim(ax1, ax2)
++
++ax2.plot(df1_index, df2_values)
++print("after ax2.plot")
++print_datalim(ax1, ax2)
++
++fig.savefig("repro_stackplot_twinx.png")

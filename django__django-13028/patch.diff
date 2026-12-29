@@ -1,0 +1,50 @@
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index ce18098fd2..0997b4a6a8 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -1124,14 +1124,40 @@ class Query(BaseExpression):
+ 
+     def check_filterable(self, expression):
+         """Raise an error if expression cannot be used in a WHERE clause."""
+-        if not getattr(expression, 'filterable', True):
+-            raise NotSupportedError(
+-                expression.__class__.__name__ + ' is disallowed in the filter '
+-                'clause.'
+-            )
++        # Only ORM expressions (BaseExpression subclasses) participate in the
++        # actual ``filterable`` flag check. This avoids accidentally treating
++        # arbitrary Python objects (including model instances that have a
++        # ``filterable`` field) as disallowed in WHERE clauses, while still
++        # recursively inspecting expression trees (e.g. Case/When, Q/WhereNode)
++        # for non-filterable subexpressions like Window().
++        from django.db.models.expressions import BaseExpression
++
++        if isinstance(expression, BaseExpression):
++            if not getattr(expression, 'filterable', True):
++                raise NotSupportedError(
++                    expression.__class__.__name__ + ' is disallowed in the filter '
++                    'clause.'
++                )
++            source_expressions = expression.get_source_expressions()
++            for expr in source_expressions:
++                if expr is not None:
++                    self.check_filterable(expr)
++            return
++
++        # Recurse into generic expression containers that expose
++        # get_source_expressions(), such as WhereNode, even though they aren't
++        # BaseExpression instances.
+         if hasattr(expression, 'get_source_expressions'):
+             for expr in expression.get_source_expressions():
++                if expr is not None:
++                    self.check_filterable(expr)
++            return
++
++        # Recurse into simple iterables of expressions.
++        if isinstance(expression, (list, tuple, set)):
++            for expr in expression:
+                 self.check_filterable(expr)
++            return
+ 
+     def build_lookup(self, lookups, lhs, rhs):
+         """

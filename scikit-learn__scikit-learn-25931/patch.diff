@@ -1,0 +1,35 @@
+diff --git a/sklearn/ensemble/_iforest.py b/sklearn/ensemble/_iforest.py
+index 4d6c1c3f0..1530af0f7 100644
+--- a/sklearn/ensemble/_iforest.py
++++ b/sklearn/ensemble/_iforest.py
+@@ -288,6 +288,13 @@ class IsolationForest(OutlierMixin, BaseBagging):
+             Fitted estimator.
+         """
+         self._validate_params()
++        # Keep a reference to the original input data so that when computing
++        # the offset based on `contamination` we can call `score_samples` on
++        # data that still carries feature names (e.g. a pandas DataFrame).
++        # This avoids triggering a feature name mismatch warning during `fit`
++        # when `score_samples` internally validates `X` again with
++        # `reset=False`.
++        X_for_offset = X
+         X = self._validate_data(X, accept_sparse=["csc"], dtype=tree_dtype)
+         if issparse(X):
+             # Pre-sort indices to avoid that each individual tree of the
+@@ -345,7 +352,15 @@ class IsolationForest(OutlierMixin, BaseBagging):
+             return self
+ 
+         # else, define offset_ wrt contamination parameter
+-        self.offset_ = np.percentile(self.score_samples(X), 100.0 * self.contamination)
++        # Use the original input data (`X_for_offset`) here to preserve any
++        # feature names (for instance, when `X` is a pandas DataFrame). The
++        # validated data stored in `X` is a NumPy array without feature names,
++        # which would otherwise trigger a spurious warning about missing
++        # feature names when `score_samples` performs its own validation with
++        # `reset=False`.
++        self.offset_ = np.percentile(
++            self.score_samples(X_for_offset), 100.0 * self.contamination
++        )
+ 
+         return self
+ 

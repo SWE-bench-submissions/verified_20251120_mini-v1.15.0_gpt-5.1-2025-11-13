@@ -1,0 +1,51 @@
+diff --git a/django/core/servers/basehttp.py b/django/core/servers/basehttp.py
+index fef5532e58..a97ce4532a 100644
+--- a/django/core/servers/basehttp.py
++++ b/django/core/servers/basehttp.py
+@@ -128,6 +128,46 @@ class ServerHandler(simple_server.ServerHandler):
+             LimitedStream(stdin, content_length), stdout, stderr, environ, **kwargs
+         )
+ 
++
++    def write(self, data):
++        """
++        'write()' callable as specified by PEP 3333.
++
++        For compliance with RFC 2616, section 4.3, the response to a HEAD
++        request must not include a message body. Django delegates stripping
++        the body for HEAD requests to the server, so the development server
++        needs to suppress the body while still computing the correct
++        Content-Length.
++        """
++        # Adapted from wsgiref.handlers.BaseHandler.write().
++        assert type(data) is bytes, "write() argument must be a bytes instance"
++
++        if not self.status:
++            raise AssertionError("write() before start_response()")
++
++        # Detect a HEAD request. The environ is populated in setup_environ()
++        # before the response body is iterated over.
++        method = None
++        if getattr(self, "environ", None) is not None:
++            method = self.environ.get("REQUEST_METHOD")
++
++        if method == "HEAD":
++            if not self.headers_sent:
++                # Before the first output, send the stored headers. bytes_sent
++                # is still updated so that Content-Length, if used, matches
++                # the size of the body that would have been sent for a GET.
++                self.bytes_sent = len(data)
++                self.send_headers()
++                # Flush the headers so they are sent even though no body is.
++                self._flush()
++            else:
++                self.bytes_sent += len(data)
++            # Do not send the body to the client for HEAD requests.
++            return
++
++        # Non-HEAD requests use the standard behavior.
++        super().write(data)
++
+     def cleanup_headers(self):
+         super().cleanup_headers()
+         # HTTP/1.1 requires support for persistent connections. Send 'close' if

@@ -1,0 +1,65 @@
+diff --git a/sklearn/utils/_set_output.py b/sklearn/utils/_set_output.py
+index 335773c6a..a0ccac578 100644
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -12,6 +12,7 @@ def _wrap_in_pandas_container(
+     *,
+     columns,
+     index=None,
++    dtypes=None,
+ ):
+     """Create a Pandas DataFrame.
+ 
+@@ -36,6 +37,12 @@ def _wrap_in_pandas_container(
+     index : array-like, default=None
+         Index for data.
+ 
++    dtypes : pandas.Series, dict or iterable of (column, dtype), default=None
++        If provided, attempt to cast the resulting DataFrame columns to these
++        dtypes. Only columns present in both the DataFrame and `dtypes` are
++        affected. This is mainly useful to preserve dtypes from the original
++        pandas input when the transformer does not modify the input values.
++
+     Returns
+     -------
+     dataframe : DataFrame
+@@ -57,9 +64,29 @@ def _wrap_in_pandas_container(
+             data_to_wrap.columns = columns
+         if index is not None:
+             data_to_wrap.index = index
+-        return data_to_wrap
++        df = data_to_wrap
++    else:
++        df = pd.DataFrame(data_to_wrap, index=index, columns=columns)
++
++    if dtypes is not None:
++        dtypes_dict = None
++        to_dict = getattr(dtypes, "to_dict", None)
++        if callable(to_dict):
++            dtypes_dict = to_dict()
++        elif isinstance(dtypes, dict):
++            dtypes_dict = dtypes
++        else:
++            try:
++                dtypes_dict = dict(dtypes)
++            except TypeError:
++                dtypes_dict = None
++
++        if dtypes_dict:
++            common_cols = [col for col in df.columns if col in dtypes_dict]
++            if common_cols:
++                df = df.astype({col: dtypes_dict[col] for col in common_cols})
+ 
+-    return pd.DataFrame(data_to_wrap, index=index, columns=columns)
++    return df
+ 
+ 
+ def _get_output_config(method, estimator=None):
+@@ -131,6 +158,7 @@ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+         data_to_wrap=data_to_wrap,
+         index=getattr(original_input, "index", None),
+         columns=estimator.get_feature_names_out,
++        dtypes=getattr(original_input, "dtypes", None),
+     )
+ 
+ 

@@ -1,0 +1,667 @@
+{
+  "info": {
+    "exit_status": "Submitted",
+    "submission": "diff --git a/xarray/core/rolling.py b/xarray/core/rolling.py\nindex aef290f6..868081d8 100644\n--- a/xarray/core/rolling.py\n+++ b/xarray/core/rolling.py\n@@ -270,13 +270,31 @@ class DataArrayRolling(Rolling[\"DataArray\"]):\n     def __iter__(self) -> Iterator[tuple[RollingKey, DataArray]]:\n         if self.ndim > 1:\n             raise ValueError(\"__iter__ is only supported for 1d-rolling\")\n-        stops = np.arange(1, len(self.window_labels) + 1)\n-        starts = stops - int(self.window[0])\n-        starts[: int(self.window[0])] = 0\n-        for (label, start, stop) in zip(self.window_labels, starts, stops):\n-            window = self.obj.isel({self.dim[0]: slice(start, stop)})\n \n-            counts = window.count(dim=self.dim[0])\n+        dim = self.dim[0]\n+        win = int(self.window[0])\n+        n = self.obj.sizes[dim]\n+\n+        # Match the padding / centering behavior used by Variable.rolling_window\n+        if self.center[0]:\n+            # center=True -> pads[d] = (win // 2, win - 1 - win // 2)\n+            left_pad = win // 2\n+        else:\n+            # center=False -> pads[d] = (win - 1, 0)\n+            left_pad = win - 1\n+\n+        indices = np.arange(n)\n+        starts = indices - left_pad\n+        stops = indices - left_pad + win\n+\n+        # Clip to the valid range of the underlying array\n+        starts = np.clip(starts, 0, n)\n+        stops = np.clip(stops, 0, n)\n+\n+        for label, start, stop in zip(self.window_labels, starts, stops):\n+            window = self.obj.isel({dim: slice(int(start), int(stop))})\n+\n+            counts = window.count(dim=dim)\n             window = window.where(counts >= self.min_periods)\n \n             yield (label, window)\n",
+    "model_stats": {
+      "instance_cost": 0.12937675,
+      "api_calls": 12
+    },
+    "mini_version": "1.15.0",
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact multiple times with a computer shell to solve programming tasks.\nYour response must contain exactly ONE bash code block with ONE command (or commands connected with && or ||).\n\nInclude a THOUGHT section before your command where you explain your reasoning process.\nFormat your response as shown in <format_example>.\n\n<format_example>\nTHOUGHT: Your reasoning and analysis here\n\n```bash\nyour_command_here\n```\n</format_example>\n\nFailure to follow these rules will cause your response to be rejected.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n\nIMPORTANT: This is an interactive process where you will think and issue ONE command, see its result, then think and issue your next command.\n\nFor each response:\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide exactly ONE bash command to execute\n\n## Important Boundaries\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\nYou are operating in an environment where\n1. You write a single command\n2. The system executes that command in a subshell\n3. You see the result\n4. You write your next command\n\nEach response should include:\n1. A **THOUGHT** section where you explain your reasoning and plan\n2. A single bash code block with your command\n\nFormat your responses like this:\n\n<format_example>\nTHOUGHT: Here I explain my reasoning process, analysis of the current situation,\nand what I'm trying to accomplish with the command below.\n\n```bash\nyour_command_here\n```\n</format_example>\n\nCommands must be specified in a single bash code block:\n\n```bash\nyour_command_here\n```\n\n**CRITICAL REQUIREMENTS:**\n- Your response SHOULD include a THOUGHT section explaining your reasoning\n- Your response MUST include EXACTLY ONE bash code block\n- This bash block MUST contain EXACTLY ONE command (or a set of commands connected with && or ||)\n- If you include zero or multiple bash blocks, or no command at all, YOUR RESPONSE WILL FAIL\n- Do NOT try to run multiple independent commands in separate blocks in one response\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nTHOUGHT: I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n```bash\nls -la\n```\n</example_response>\n\nExample of an INCORRECT response:\n<example_response>\nTHOUGHT: I need to examine the codebase and then look at a specific file. I'll run multiple commands to do this.\n\n```bash\nls -la\n```\n\nNow I'll read the file:\n\n```bash\ncat file.txt\n```\n</example_response>\n\nIf you need to run multiple commands, either:\n1. Combine them in one block using && or ||\n```bash\ncommand1 && command2 || echo \"Error occurred\"\n```\n\n2. Wait for the first command to complete, see its output, then issue the next command in your following response.\n\n## Environment Details\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- If a command isn't available, you can install it\n\n## Useful Command Examples\n\n### Create a new file:\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:\n```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n```bash\nanything\n```\n\n## Submission\nWhen you've completed your work (reading, editing, testing), and cannot make further progress\nissue exactly the following command:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```\n\nThis command will submit your work.\nYou cannot continue working (reading, editing, testing) in any way on this task after submitting.\n</instructions>\n",
+        "timeout_template": "The last command <command>{{action['action']}}</command> timed out and has been killed.\nThe output of the command was:\n <output>\n{{output}}\n</output>\nPlease try another command and make sure to avoid those requiring interactive input.",
+        "format_error_template": "Please always provide EXACTLY ONE action in triple backticks, found {{actions|length}} actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n",
+        "action_observation_template": "<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "step_limit": 250,
+        "cost_limit": 3.0
+      },
+      "model": {
+        "model_name": "@openai/gpt-5.1",
+        "model_kwargs": {
+          "reasoning_effort": "medium",
+          "verbosity": "medium"
+        },
+        "litellm_model_registry": "/home/klieret/litellm_model_registry.json",
+        "litellm_model_name_override": "",
+        "set_cache_control": null,
+        "cost_tracking": "default"
+      },
+      "environment": {
+        "image": "docker.io/swebench/sweb.eval.x86_64.pydata_1776_xarray-6744:latest",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 60,
+        "executable": "docker",
+        "run_args": [
+          "--rm"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120
+      },
+      "agent_type": "minisweagent.run.extra.swebench.ProgressTrackingAgent",
+      "model_type": "minisweagent.models.portkey_model.PortkeyModel",
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact multiple times with a computer shell to solve programming tasks.\nYour response must contain exactly ONE bash code block with ONE command (or commands connected with && or ||).\n\nInclude a THOUGHT section before your command where you explain your reasoning process.\nFormat your response as shown in <format_example>.\n\n<format_example>\nTHOUGHT: Your reasoning and analysis here\n\n```bash\nyour_command_here\n```\n</format_example>\n\nFailure to follow these rules will cause your response to be rejected."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\n\"center\" kwarg ignored when manually iterating over DataArrayRolling\n### Discussed in https://github.com/pydata/xarray/discussions/6738\r\n\r\n<div type='discussions-op-text'>\r\n\r\n<sup>Originally posted by **ckingdon95** June 29, 2022</sup>\r\nHello, I am trying to manually iterate over a DataArrayRolling object, as described [here ](https://docs.xarray.dev/en/stable/user-guide/computation.html#rolling-window-operations)in the documentation. \r\n\r\nI am confused why the following two code chunks do not produce the same sequence of values. I would like to be able to manually iterate over a DataArrayRolling object, and still be given center-justified windows. Is there a way to do this?\r\n\r\n```python\r\nimport xarray as xr\r\nimport numpy as np\r\n\r\nmy_data = xr.DataArray(np.arange(1,10), dims=\"x\")\r\n\r\n# Option 1: take a center-justified rolling average\r\nresult1 = my_data.rolling(x=3, center=True).mean().values\r\nresult1\r\n```\r\nThis returns the following values, as expected:\r\n```\r\narray([nan,  2.,  3.,  4.,  5.,  6.,  7.,  8., nan])\r\n```\r\n\r\nWhereas when I do it manually, it is not equivalent:\r\n\r\n```python\r\n# Option 2: try to manually iterate, but the result is not centered\r\nmy_data_rolling = my_data.rolling(x=3, center=True)\r\nresult2 = [window.mean().values.item() for label, window in my_data_rolling]\r\nresult2\r\n```\r\nThis returns\r\n```\r\n[nan, nan, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]\r\n```\r\nIs this an issue with the window iterator? If it is not an issue, then is there a way for me to get the center-justified windows in the manual iteration? </div>\n\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n\nIMPORTANT: This is an interactive process where you will think and issue ONE command, see its result, then think and issue your next command.\n\nFor each response:\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide exactly ONE bash command to execute\n\n## Important Boundaries\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\nYou are operating in an environment where\n1. You write a single command\n2. The system executes that command in a subshell\n3. You see the result\n4. You write your next command\n\nEach response should include:\n1. A **THOUGHT** section where you explain your reasoning and plan\n2. A single bash code block with your command\n\nFormat your responses like this:\n\n<format_example>\nTHOUGHT: Here I explain my reasoning process, analysis of the current situation,\nand what I'm trying to accomplish with the command below.\n\n```bash\nyour_command_here\n```\n</format_example>\n\nCommands must be specified in a single bash code block:\n\n```bash\nyour_command_here\n```\n\n**CRITICAL REQUIREMENTS:**\n- Your response SHOULD include a THOUGHT section explaining your reasoning\n- Your response MUST include EXACTLY ONE bash code block\n- This bash block MUST contain EXACTLY ONE command (or a set of commands connected with && or ||)\n- If you include zero or multiple bash blocks, or no command at all, YOUR RESPONSE WILL FAIL\n- Do NOT try to run multiple independent commands in separate blocks in one response\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nTHOUGHT: I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n```bash\nls -la\n```\n</example_response>\n\nExample of an INCORRECT response:\n<example_response>\nTHOUGHT: I need to examine the codebase and then look at a specific file. I'll run multiple commands to do this.\n\n```bash\nls -la\n```\n\nNow I'll read the file:\n\n```bash\ncat file.txt\n```\n</example_response>\n\nIf you need to run multiple commands, either:\n1. Combine them in one block using && or ||\n```bash\ncommand1 && command2 || echo \"Error occurred\"\n```\n\n2. Wait for the first command to complete, see its output, then issue the next command in your following response.\n\n## Environment Details\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- If a command isn't available, you can install it\n\n## Useful Command Examples\n\n### Create a new file:\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:\n```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n```bash\nanything\n```\n\n## Submission\nWhen you've completed your work (reading, editing, testing), and cannot make further progress\nissue exactly the following command:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```\n\nThis command will submit your work.\nYou cannot continue working (reading, editing, testing) in any way on this task after submitting.\n</instructions>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to inspect the repository layout and locate the xarray-like implementation, especially anything related to `DataArrayRolling` or rolling window functionality, so I can understand how manual iteration is implemented and why `center=True` is ignored there.\n\n```bash\ncd /testbed && ls -R\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce91hNo5jitKtL4O5hwBoL347QPAX",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to inspect the repository layout and locate the xarray-like implementation, especially anything related to `DataArrayRolling` or rolling window functionality, so I can understand how manual iteration is implemented and why `center=True` is ignored there.\n\n```bash\ncd /testbed && ls -R\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683853,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 1634,
+            "completion_tokens": 87,
+            "total_tokens": 1721,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 13,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0029125
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n.:\nCITATION.cff\nCODE_OF_CONDUCT.md\nCONTRIBUTING.md\nHOW_TO_RELEASE.md\nLICENSE\nREADME.md\nasv_bench\nci\nconftest.py\ndesign_notes\ndoc\nlicenses\nproperties\npyproject.toml\nrequirements.txt\nsetup.cfg\nsetup.py\nxarray\nxarray.egg-info\n\n./asv_bench:\nasv.conf.json\nbenchmarks\n\n./asv_bench/benchmarks:\nREADME_CI.md\n__init__.py\ncombine.py\ndataarray_missing.py\ndataset_io.py\ngroupby.py\nindexing.py\ninterp.py\npandas.py\npolyfit.py\nreindexing.py\nrepr.py\nrolling.py\nunstacking.py\n\n./ci:\ninstall-upstream-wheels.sh\nmin_deps_check.py\nrequirements\n\n./ci/requirements:\nall-but-dask.yml\nbare-minimum.yml\ndoc.yml\nenvironment-windows.yml\nenvironment.yml\nmin-all-deps.yml\n\n./design_notes:\nflexible_indexes_notes.md\n\n./doc:\nMakefile\nREADME.rst\n_static\n_templates\napi-hidden.rst\napi.rst\nconf.py\ncontributing.rst\ndevelopers-meeting.rst\necosystem.rst\nexamples\ngallery\ngallery.rst\ngallery.yml\ngetting-started-guide\nhowdoi.rst\nindex.rst\ninternals\nroadmap.rst\nteam.rst\nteam.yml\ntutorials-and-videos.rst\nuser-guide\nvideos.yml\nwhats-new.rst\n\n./doc/_static:\nadvanced_selection_interpolation.svg\nci.png\ndask_array.png\ndataset-diagram-build.sh\ndataset-diagram-logo.png\ndataset-diagram-logo.tex\ndataset-diagram-square-logo.png\ndataset-diagram-square-logo.tex\ndataset-diagram.png\ndataset-diagram.tex\nfavicon.ico\nindex_api.svg\nindex_contribute.svg\nindex_getting_started.svg\nindex_user_guide.svg\nnumfocus_logo.png\nopendap-prism-tmax.png\nstyle.css\nthumbnails\n\n./doc/_static/thumbnails:\nERA5-GRIB-example.png\nROMS_ocean_model.png\narea_weighted_temperature.png\nmonthly-means.png\nmultidimensional-coords.png\ntoy-weather-data.png\nvisualization_gallery.png\n\n./doc/_templates:\nautosummary\n\n./doc/_templates/autosummary:\naccessor.rst\naccessor_attribute.rst\naccessor_callable.rst\naccessor_method.rst\n\n./doc/examples:\nERA5-GRIB-example.ipynb\nROMS_ocean_model.ipynb\n_code\napply_ufunc_vectorize_1d.ipynb\narea_weighted_temperature.ipynb\nblank_template.ipynb\nmonthly-means.ipynb\nmonthly_means_output.png\nmultidimensional-coords.ipynb\nvisualization_gallery.ipynb\nweather-data.ipynb\n\n./doc/examples/_code:\naccessor_example.py\n\n./doc/gallery:\nREADME.txt\nplot_cartopy_facetgrid.py\nplot_colorbar_center.py\nplot_control_colorbar.py\nplot_lines_from_2d.py\nplot_rasterio.py\nplot_rasterio_rgb.py\n\n./doc/getting-started-guide:\nfaq.rst\nindex.rst\ninstalling.rst\nquick-overview.rst\nwhy-xarray.rst\n\n./doc/internals:\nduck-arrays-integration.rst\nextending-xarray.rst\nhow-to-add-new-backend.rst\nindex.rst\nvariable-objects.rst\nzarr-encoding-spec.rst\n\n./doc/user-guide:\ncombining.rst\ncomputation.rst\ndask.rst\ndata-structures.rst\nduckarrays.rst\ngroupby.rst\nindex.rst\nindexing.rst\ninterpolation.rst\nio.rst\noptions.rst\npandas.rst\nplotting.rst\nreshaping.rst\nterminology.rst\ntime-series.rst\nweather-climate.rst\n\n./licenses:\nDASK_LICENSE\nICOMOON_LICENSE\nNUMPY_LICENSE\nPANDAS_LICENSE\nPYTHON_LICENSE\nSEABORN_LICENSE\n\n./properties:\nREADME.md\nconftest.py\ntest_encode_decode.py\ntest_pandas_roundtrip.py\n\n./xarray:\n__init__.py\nbackends\ncoding\nconventions.py\nconvert.py\ncore\nplot\npy.typed\nstatic\ntesting.py\ntests\ntutorial.py\nutil\n\n./xarray/backends:\n__init__.py\napi.py\ncfgrib_.py\ncommon.py\nfile_manager.py\nh5netcdf_.py\nlocks.py\nlru_cache.py\nmemory.py\nnetCDF4_.py\nnetcdf3.py\nplugins.py\npseudonetcdf_.py\npydap_.py\npynio_.py\nrasterio_.py\nscipy_.py\nstore.py\nzarr.py\n\n./xarray/coding:\n__init__.py\ncalendar_ops.py\ncftime_offsets.py\ncftimeindex.py\nfrequencies.py\nstrings.py\ntimes.py\nvariables.py\n\n./xarray/core:\n__init__.py\n_reductions.py\n_typed_ops.py\n_typed_ops.pyi\naccessor_dt.py\naccessor_str.py\nalignment.py\narithmetic.py\ncombine.py\ncommon.py\ncomputation.py\nconcat.py\ncoordinates.py\ndask_array_compat.py\ndask_array_ops.py\ndataarray.py\ndataset.py\ndtypes.py\nduck_array_ops.py\nextensions.py\nformatting.py\nformatting_html.py\ngroupby.py\nindexes.py\nindexing.py\nmerge.py\nmissing.py\nnanops.py\nnpcompat.py\nnputils.py\nops.py\noptions.py\nparallel.py\npdcompat.py\npycompat.py\nresample.py\nresample_cftime.py\nrolling.py\nrolling_exp.py\ntypes.py\nutils.py\nvariable.py\nweighted.py\n\n./xarray/plot:\n__init__.py\ndataset_plot.py\nfacetgrid.py\nplot.py\nutils.py\n\n./xarray/static:\n__init__.py\ncss\nhtml\n\n./xarray/static/css:\n__init__.py\nstyle.css\n\n./xarray/static/html:\n__init__.py\nicons-svg-inline.html\n\n./xarray/tests:\n__init__.py\nconftest.py\ndata\ntest_accessor_dt.py\ntest_accessor_str.py\ntest_backends.py\ntest_backends_api.py\ntest_backends_common.py\ntest_backends_file_manager.py\ntest_backends_locks.py\ntest_backends_lru_cache.py\ntest_calendar_ops.py\ntest_cftime_offsets.py\ntest_cftimeindex.py\ntest_cftimeindex_resample.py\ntest_coarsen.py\ntest_coding.py\ntest_coding_strings.py\ntest_coding_times.py\ntest_combine.py\ntest_computation.py\ntest_concat.py\ntest_conventions.py\ntest_cupy.py\ntest_dask.py\ntest_dataarray.py\ntest_dataset.py\ntest_distributed.py\ntest_dtypes.py\ntest_duck_array_ops.py\ntest_extensions.py\ntest_formatting.py\ntest_formatting_html.py\ntest_groupby.py\ntest_indexes.py\ntest_indexing.py\ntest_interp.py\ntest_merge.py\ntest_missing.py\ntest_nputils.py\ntest_options.py\ntest_plot.py\ntest_plugins.py\ntest_print_versions.py\ntest_rolling.py\ntest_sparse.py\ntest_testing.py\ntest_tutorial.py\ntest_ufuncs.py\ntest_units.py\ntest_utils.py\ntest_variable.py\ntest_weighted.py\n\n./xarray/tests/data:\nbears.nc\nexample.grib\nexample.ict\nexample.uamiv\nexample_1.nc\nexample_1.nc.gz\n\n./xarray/util:\n__init__.py\ngenerate_ops.py\ngenerate_reductions.py\nprint_versions.py\n\n./xarray.egg-info:\nPKG-INFO\nSOURCES.txt\ndependency_links.txt\nnot-zip-safe\nrequires.txt\ntop_level.txt\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to inspect the implementation of rolling operations, especially `DataArrayRolling` and its iterator behavior, to understand how it handles `center=True` and why manual iteration doesn\u2019t yield centered windows. The relevant code is likely in `xarray/core/rolling.py`.\n\n```bash\ncd /testbed && sed -n '1,260p' xarray/core/rolling.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce91kFn1ZklA47OGQEQJQMcGccDLN",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to inspect the implementation of rolling operations, especially `DataArrayRolling` and its iterator behavior, to understand how it handles `center=True` and why manual iteration doesn\u2019t yield centered windows. The relevant code is likely in `xarray/core/rolling.py`.\n\n```bash\ncd /testbed && sed -n '1,260p' xarray/core/rolling.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683856,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 3390,
+            "completion_tokens": 119,
+            "total_tokens": 3509,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 27,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 1536
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0036995
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\nfrom __future__ import annotations\n\nimport functools\nimport itertools\nimport math\nimport warnings\nfrom typing import (\n    TYPE_CHECKING,\n    Any,\n    Callable,\n    Generic,\n    Hashable,\n    Iterator,\n    Mapping,\n    TypeVar,\n)\n\nimport numpy as np\n\nfrom . import dtypes, duck_array_ops, utils\nfrom .arithmetic import CoarsenArithmetic\nfrom .options import OPTIONS, _get_keep_attrs\nfrom .pycompat import is_duck_dask_array\nfrom .types import CoarsenBoundaryOptions, SideOptions, T_Xarray\nfrom .utils import either_dict_or_kwargs\n\ntry:\n    import bottleneck\nexcept ImportError:\n    # use numpy methods instead\n    bottleneck = None\n\nif TYPE_CHECKING:\n    from .dataarray import DataArray\n    from .dataset import Dataset\n\n    RollingKey = Any\n    _T = TypeVar(\"_T\")\n\n_ROLLING_REDUCE_DOCSTRING_TEMPLATE = \"\"\"\\\nReduce this object's data windows by applying `{name}` along its dimension.\n\nParameters\n----------\nkeep_attrs : bool, default: None\n    If True, the attributes (``attrs``) will be copied from the original\n    object to the new one. If False, the new object will be returned\n    without attributes. If None uses the global default.\n**kwargs : dict\n    Additional keyword arguments passed on to `{name}`.\n\nReturns\n-------\nreduced : same type as caller\n    New object with `{name}` applied along its rolling dimension.\n\"\"\"\n\n\nclass Rolling(Generic[T_Xarray]):\n    \"\"\"A object that implements the moving window pattern.\n\n    See Also\n    --------\n    xarray.Dataset.groupby\n    xarray.DataArray.groupby\n    xarray.Dataset.rolling\n    xarray.DataArray.rolling\n    \"\"\"\n\n    __slots__ = (\"obj\", \"window\", \"min_periods\", \"center\", \"dim\")\n    _attributes = (\"window\", \"min_periods\", \"center\", \"dim\")\n\n    def __init__(\n        self,\n        obj: T_Xarray,\n        windows: Mapping[Any, int],\n        min_periods: int | None = None,\n        center: bool | Mapping[Any, bool] = False,\n    ) -> None:\n        \"\"\"\n        Moving window object.\n\n        Parameters\n        ----------\n        obj : Dataset or DataArray\n            Object to window.\n        windows : mapping of hashable to int\n            A mapping from the name of the dimension to create the rolling\n            window along (e.g. `time`) to the size of the moving window.\n        min_periods : int or None, default: None\n            Minimum number of observations in window required to have a value\n            (otherwise result is NA). The default, None, is equivalent to\n            setting min_periods equal to the size of the window.\n        center : bool or dict-like Hashable to bool, default: False\n            Set the labels at the center of the window. If dict-like, set this\n            property per rolling dimension.\n\n        Returns\n        -------\n        rolling : type of input argument\n        \"\"\"\n        self.dim: list[Hashable] = []\n        self.window: list[int] = []\n        for d, w in windows.items():\n            self.dim.append(d)\n            if w <= 0:\n                raise ValueError(\"window must be > 0\")\n            self.window.append(w)\n\n        self.center = self._mapping_to_list(center, default=False)\n        self.obj: T_Xarray = obj\n\n        # attributes\n        if min_periods is not None and min_periods <= 0:\n            raise ValueError(\"min_periods must be greater than zero or None\")\n\n        self.min_periods = (\n            math.prod(self.window) if min_periods is None else min_periods\n        )\n\n    def __repr__(self) -> str:\n        \"\"\"provide a nice str repr of our rolling object\"\"\"\n\n        attrs = [\n            \"{k}->{v}{c}\".format(k=k, v=w, c=\"(center)\" if c else \"\")\n            for k, w, c in zip(self.dim, self.window, self.center)\n        ]\n        return \"{klass} [{attrs}]\".format(\n            klass=self.__class__.__name__, attrs=\",\".join(attrs)\n        )\n\n    def __len__(self) -> int:\n        return math.prod(self.obj.sizes[d] for d in self.dim)\n\n    @property\n    def ndim(self) -> int:\n        return len(self.dim)\n\n    def _reduce_method(  # type: ignore[misc]\n        name: str, fillna: Any, rolling_agg_func: Callable | None = None\n    ) -> Callable[..., T_Xarray]:\n        \"\"\"Constructs reduction methods built on a numpy reduction function (e.g. sum),\n        a bottleneck reduction function (e.g. move_sum), or a Rolling reduction (_mean).\"\"\"\n        if rolling_agg_func:\n            array_agg_func = None\n        else:\n            array_agg_func = getattr(duck_array_ops, name)\n\n        bottleneck_move_func = getattr(bottleneck, \"move_\" + name, None)\n\n        def method(self, keep_attrs=None, **kwargs):\n\n            keep_attrs = self._get_keep_attrs(keep_attrs)\n\n            return self._numpy_or_bottleneck_reduce(\n                array_agg_func,\n                bottleneck_move_func,\n                rolling_agg_func,\n                keep_attrs=keep_attrs,\n                fillna=fillna,\n                **kwargs,\n            )\n\n        method.__name__ = name\n        method.__doc__ = _ROLLING_REDUCE_DOCSTRING_TEMPLATE.format(name=name)\n        return method\n\n    def _mean(self, keep_attrs, **kwargs):\n        result = self.sum(keep_attrs=False, **kwargs) / self.count(keep_attrs=False)\n        if keep_attrs:\n            result.attrs = self.obj.attrs\n        return result\n\n    _mean.__doc__ = _ROLLING_REDUCE_DOCSTRING_TEMPLATE.format(name=\"mean\")\n\n    argmax = _reduce_method(\"argmax\", dtypes.NINF)\n    argmin = _reduce_method(\"argmin\", dtypes.INF)\n    max = _reduce_method(\"max\", dtypes.NINF)\n    min = _reduce_method(\"min\", dtypes.INF)\n    prod = _reduce_method(\"prod\", 1)\n    sum = _reduce_method(\"sum\", 0)\n    mean = _reduce_method(\"mean\", None, _mean)\n    std = _reduce_method(\"std\", None)\n    var = _reduce_method(\"var\", None)\n    median = _reduce_method(\"median\", None)\n\n    def _counts(self, keep_attrs: bool | None) -> T_Xarray:\n        raise NotImplementedError()\n\n    def count(self, keep_attrs: bool | None = None) -> T_Xarray:\n        keep_attrs = self._get_keep_attrs(keep_attrs)\n        rolling_count = self._counts(keep_attrs=keep_attrs)\n        enough_periods = rolling_count >= self.min_periods\n        return rolling_count.where(enough_periods)\n\n    count.__doc__ = _ROLLING_REDUCE_DOCSTRING_TEMPLATE.format(name=\"count\")\n\n    def _mapping_to_list(\n        self,\n        arg: _T | Mapping[Any, _T],\n        default: _T | None = None,\n        allow_default: bool = True,\n        allow_allsame: bool = True,\n    ) -> list[_T]:\n        if utils.is_dict_like(arg):\n            if allow_default:\n                return [arg.get(d, default) for d in self.dim]\n            for d in self.dim:\n                if d not in arg:\n                    raise KeyError(f\"Argument has no dimension key {d}.\")\n            return [arg[d] for d in self.dim]\n        if allow_allsame:  # for single argument\n            return [arg] * self.ndim  # type: ignore[list-item]  # no check for negatives\n        if self.ndim == 1:\n            return [arg]  # type: ignore[list-item]  # no check for negatives\n        raise ValueError(f\"Mapping argument is necessary for {self.ndim}d-rolling.\")\n\n    def _get_keep_attrs(self, keep_attrs):\n        if keep_attrs is None:\n            keep_attrs = _get_keep_attrs(default=True)\n\n        return keep_attrs\n\n\nclass DataArrayRolling(Rolling[\"DataArray\"]):\n    __slots__ = (\"window_labels\",)\n\n    def __init__(\n        self,\n        obj: DataArray,\n        windows: Mapping[Any, int],\n        min_periods: int | None = None,\n        center: bool | Mapping[Any, bool] = False,\n    ) -> None:\n        \"\"\"\n        Moving window object for DataArray.\n        You should use DataArray.rolling() method to construct this object\n        instead of the class constructor.\n\n        Parameters\n        ----------\n        obj : DataArray\n            Object to window.\n        windows : mapping of hashable to int\n            A mapping from the name of the dimension to create the rolling\n            exponential window along (e.g. `time`) to the size of the moving window.\n        min_periods : int, default: None\n            Minimum number of observations in window required to have a value\n            (otherwise result is NA). The default, None, is equivalent to\n            setting min_periods equal to the size of the window.\n        center : bool, default: False\n            Set the labels at the center of the window.\n\n        Returns\n        -------\n        rolling : type of input argument\n\n        See Also\n        --------\n        xarray.DataArray.rolling\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to see the rest of `DataArrayRolling` and any iterator (`__iter__`) or window-label logic to understand how `center` is applied during iteration versus reductions.\n\n```bash\ncd /testbed && sed -n '260,620p' xarray/core/rolling.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce91nlOWQM9VjkryGgqlYwrbOWs1y",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to see the rest of `DataArrayRolling` and any iterator (`__iter__`) or window-label logic to understand how `center` is applied during iteration versus reductions.\n\n```bash\ncd /testbed && sed -n '260,620p' xarray/core/rolling.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683859,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 5488,
+            "completion_tokens": 83,
+            "total_tokens": 5571,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 8,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 3328
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.003946000000000001
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\n        xarray.DataArray.rolling\n        xarray.DataArray.groupby\n        xarray.Dataset.rolling\n        xarray.Dataset.groupby\n        \"\"\"\n        super().__init__(obj, windows, min_periods=min_periods, center=center)\n\n        # TODO legacy attribute\n        self.window_labels = self.obj[self.dim[0]]\n\n    def __iter__(self) -> Iterator[tuple[RollingKey, DataArray]]:\n        if self.ndim > 1:\n            raise ValueError(\"__iter__ is only supported for 1d-rolling\")\n        stops = np.arange(1, len(self.window_labels) + 1)\n        starts = stops - int(self.window[0])\n        starts[: int(self.window[0])] = 0\n        for (label, start, stop) in zip(self.window_labels, starts, stops):\n            window = self.obj.isel({self.dim[0]: slice(start, stop)})\n\n            counts = window.count(dim=self.dim[0])\n            window = window.where(counts >= self.min_periods)\n\n            yield (label, window)\n\n    def construct(\n        self,\n        window_dim: Hashable | Mapping[Any, Hashable] | None = None,\n        stride: int | Mapping[Any, int] = 1,\n        fill_value: Any = dtypes.NA,\n        keep_attrs: bool | None = None,\n        **window_dim_kwargs: Hashable,\n    ) -> DataArray:\n        \"\"\"\n        Convert this rolling object to xr.DataArray,\n        where the window dimension is stacked as a new dimension\n\n        Parameters\n        ----------\n        window_dim : Hashable or dict-like to Hashable, optional\n            A mapping from dimension name to the new window dimension names.\n        stride : int or mapping of int, default: 1\n            Size of stride for the rolling window.\n        fill_value : default: dtypes.NA\n            Filling value to match the dimension size.\n        keep_attrs : bool, default: None\n            If True, the attributes (``attrs``) will be copied from the original\n            object to the new one. If False, the new object will be returned\n            without attributes. If None uses the global default.\n        **window_dim_kwargs : Hashable, optional\n            The keyword arguments form of ``window_dim`` {dim: new_name, ...}.\n\n        Returns\n        -------\n        DataArray that is a view of the original array. The returned array is\n        not writeable.\n\n        Examples\n        --------\n        >>> da = xr.DataArray(np.arange(8).reshape(2, 4), dims=(\"a\", \"b\"))\n\n        >>> rolling = da.rolling(b=3)\n        >>> rolling.construct(\"window_dim\")\n        <xarray.DataArray (a: 2, b: 4, window_dim: 3)>\n        array([[[nan, nan,  0.],\n                [nan,  0.,  1.],\n                [ 0.,  1.,  2.],\n                [ 1.,  2.,  3.]],\n        <BLANKLINE>\n               [[nan, nan,  4.],\n                [nan,  4.,  5.],\n                [ 4.,  5.,  6.],\n                [ 5.,  6.,  7.]]])\n        Dimensions without coordinates: a, b, window_dim\n\n        >>> rolling = da.rolling(b=3, center=True)\n        >>> rolling.construct(\"window_dim\")\n        <xarray.DataArray (a: 2, b: 4, window_dim: 3)>\n        array([[[nan,  0.,  1.],\n                [ 0.,  1.,  2.],\n                [ 1.,  2.,  3.],\n                [ 2.,  3., nan]],\n        <BLANKLINE>\n               [[nan,  4.,  5.],\n                [ 4.,  5.,  6.],\n                [ 5.,  6.,  7.],\n                [ 6.,  7., nan]]])\n        Dimensions without coordinates: a, b, window_dim\n\n        \"\"\"\n\n        return self._construct(\n            self.obj,\n            window_dim=window_dim,\n            stride=stride,\n            fill_value=fill_value,\n            keep_attrs=keep_attrs,\n            **window_dim_kwargs,\n        )\n\n    def _construct(\n        self,\n        obj: DataArray,\n        window_dim: Hashable | Mapping[Any, Hashable] | None = None,\n        stride: int | Mapping[Any, int] = 1,\n        fill_value: Any = dtypes.NA,\n        keep_attrs: bool | None = None,\n        **window_dim_kwargs: Hashable,\n    ) -> DataArray:\n        from .dataarray import DataArray\n\n        keep_attrs = self._get_keep_attrs(keep_attrs)\n\n        if window_dim is None:\n            if len(window_dim_kwargs) == 0:\n                raise ValueError(\n                    \"Either window_dim or window_dim_kwargs need to be specified.\"\n                )\n            window_dim = {d: window_dim_kwargs[str(d)] for d in self.dim}\n\n        window_dims = self._mapping_to_list(\n            window_dim, allow_default=False, allow_allsame=False  # type: ignore[arg-type]  # https://github.com/python/mypy/issues/12506\n        )\n        strides = self._mapping_to_list(stride, default=1)\n\n        window = obj.variable.rolling_window(\n            self.dim, self.window, window_dims, self.center, fill_value=fill_value\n        )\n\n        attrs = obj.attrs if keep_attrs else {}\n\n        result = DataArray(\n            window,\n            dims=obj.dims + tuple(window_dims),\n            coords=obj.coords,\n            attrs=attrs,\n            name=obj.name,\n        )\n        return result.isel({d: slice(None, None, s) for d, s in zip(self.dim, strides)})\n\n    def reduce(\n        self, \n</output_head>\n<elided_chars>\n3063 characters elided\n</elided_chars>\n<output_tail>\n  # array is faster to be reduced than object array.\n        # The use of skipna==False is also faster since it does not need to\n        # copy the strided array.\n        counts = (\n            self.obj.notnull(keep_attrs=keep_attrs)\n            .rolling(\n                {d: w for d, w in zip(self.dim, self.window)},\n                center={d: self.center[i] for i, d in enumerate(self.dim)},\n            )\n            .construct(rolling_dim, fill_value=False, keep_attrs=keep_attrs)\n            .sum(dim=list(rolling_dim.values()), skipna=False, keep_attrs=keep_attrs)\n        )\n        return counts\n\n    def _bottleneck_reduce(self, func, keep_attrs, **kwargs):\n        from .dataarray import DataArray\n\n        # bottleneck doesn't allow min_count to be 0, although it should\n        # work the same as if min_count = 1\n        # Note bottleneck only works with 1d-rolling.\n        if self.min_periods is not None and self.min_periods == 0:\n            min_count = 1\n        else:\n            min_count = self.min_periods\n\n        axis = self.obj.get_axis_num(self.dim[0])\n\n        padded = self.obj.variable\n        if self.center[0]:\n            if is_duck_dask_array(padded.data):\n                # workaround to make the padded chunk size larger than\n                # self.window - 1\n                shift = -(self.window[0] + 1) // 2\n                offset = (self.window[0] - 1) // 2\n                valid = (slice(None),) * axis + (\n                    slice(offset, offset + self.obj.shape[axis]),\n                )\n            else:\n                shift = (-self.window[0] // 2) + 1\n                valid = (slice(None),) * axis + (slice(-shift, None),)\n            padded = padded.pad({self.dim[0]: (0, -shift)}, mode=\"constant\")\n\n        if is_duck_dask_array(padded.data):\n            raise AssertionError(\"should not be reachable\")\n        else:\n            values = func(\n                padded.data, window=self.window[0], min_count=min_count, axis=axis\n            )\n\n        if self.center[0]:\n            values = values[valid]\n\n        attrs = self.obj.attrs if keep_attrs else {}\n\n        return DataArray(values, self.obj.coords, attrs=attrs, name=self.obj.name)\n\n    def _numpy_or_bottleneck_reduce(\n        self,\n        array_agg_func,\n        bottleneck_move_func,\n        rolling_agg_func,\n        keep_attrs,\n        fillna,\n        **kwargs,\n    ):\n        if \"dim\" in kwargs:\n            warnings.warn(\n                f\"Reductions are applied along the rolling dimension(s) \"\n                f\"'{self.dim}'. Passing the 'dim' kwarg to reduction \"\n                f\"operations has no effect.\",\n                DeprecationWarning,\n                stacklevel=3,\n            )\n            del kwargs[\"dim\"]\n\n        if (\n            OPTIONS[\"use_bottleneck\"]\n            and bottleneck_move_func is not None\n            and not is_duck_dask_array(self.obj.data)\n            and self.ndim == 1\n        ):\n            # TODO: renable bottleneck with dask after the issues\n            # underlying https://github.com/pydata/xarray/issues/2940 are\n            # fixed.\n            return self._bottleneck_reduce(\n                bottleneck_move_func, keep_attrs=keep_attrs, **kwargs\n            )\n        if rolling_agg_func:\n            return rolling_agg_func(self, keep_attrs=self._get_keep_attrs(keep_attrs))\n        if fillna is not None:\n            if fillna is dtypes.INF:\n                fillna = dtypes.get_pos_infinity(self.obj.dtype, max_for_int=True)\n            elif fillna is dtypes.NINF:\n                fillna = dtypes.get_neg_infinity(self.obj.dtype, min_for_int=True)\n            kwargs.setdefault(\"skipna\", False)\n            kwargs.setdefault(\"fillna\", fillna)\n\n        return self.reduce(array_agg_func, keep_attrs=keep_attrs, **kwargs)\n\n\nclass DatasetRolling(Rolling[\"Dataset\"]):\n    __slots__ = (\"rollings\",)\n\n    def __init__(\n        self,\n        obj: Dataset,\n        windows: Mapping[Any, int],\n        min_periods: int | None = None,\n        center: bool | Mapping[Any, bool] = False,\n    ) -> None:\n        \"\"\"\n        Moving window object for Dataset.\n        You should use Dataset.rolling() method to construct this object\n        instead of the class constructor.\n\n        Parameters\n        ----------\n        obj : Dataset\n            Object to window.\n        windows : mapping of hashable to int\n            A mapping from the name of the dimension to create the rolling\n            exponential window along (e.g. `time`) to the size of the moving window.\n        min_periods : int, default: None\n            Minimum number of observations in window required to have a value\n            (otherwise result is NA). The default, None, is equivalent to\n            setting min_periods equal to the size of the window.\n        center : bool or mapping of hashable to bool, default: False\n            Set the labels at the center of the window.\n\n        Returns\n        -------\n        rolling : type of input argument\n\n        See Also\n\n</output_tail>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to inspect how centering is implemented for rolling windows in the lower-level `Variable.rolling_window` helper so that I can match its index shifting behavior (especially for even window sizes) inside `DataArrayRolling.__iter__`.\n\n```bash\ncd /testbed && rg \"rolling_window\" -n xarray/core && sed -n '1,260p' xarray/core/variable.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce91r7FEcAJ7QivE7A2tErHauEbQY",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to inspect how centering is implemented for rolling windows in the lower-level `Variable.rolling_window` helper so that I can match its index shifting behavior (especially for even window sizes) inside `DataArrayRolling.__iter__`.\n\n```bash\ncd /testbed && rg \"rolling_window\" -n xarray/core && sed -n '1,260p' xarray/core/variable.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683863,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 8091,
+            "completion_tokens": 1362,
+            "total_tokens": 9453,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 1265,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 5376
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.01768575
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>127</returncode>\n<output>\nbash: line 1: rg: command not found\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: `rg` is not available, so I'll use `grep` to find `rolling_window` in the core modules, then inspect the relevant part of `variable.py` where the low-level windowing and centering logic is implemented.\n\n```bash\ncd /testbed && grep -n \"rolling_window\" -n xarray/core/variable.py && sed -n '260,520p' xarray/core/variable.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce92NFLs4WvTxdiRICJbFgo2cfSeq",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: `rg` is not available, so I'll use `grep` to find `rolling_window` in the core modules, then inspect the relevant part of `variable.py` where the low-level windowing and centering logic is implemented.\n\n```bash\ncd /testbed && grep -n \"rolling_window\" -n xarray/core/variable.py && sed -n '260,520p' xarray/core/variable.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683895,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 8216,
+            "completion_tokens": 128,
+            "total_tokens": 8344,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 27,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 8064
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.002478
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n2210:    def rolling_window(\n2214:        Make a rolling_window along dim and add a new_dim to the last place.\n2219:            Dimension over which to compute rolling_window.\n2243:        >>> v.rolling_window(\"b\", 3, \"window_dim\")\n2255:        >>> v.rolling_window(\"b\", 3, \"window_dim\", center=True)\n    https://github.com/numpy/numpy/issues/4337\n    https://github.com/numpy/numpy/issues/7619\n\n    TODO: remove this (replace with np.asarray) once these issues are fixed\n    \"\"\"\n    data = np.asarray(data)\n    if data.ndim == 0:\n        if data.dtype.kind == \"M\":\n            data = np.datetime64(data, \"ns\")\n        elif data.dtype.kind == \"m\":\n            data = np.timedelta64(data, \"ns\")\n    return data\n\n\nclass Variable(AbstractArray, NdimSizeLenMixin, VariableArithmetic):\n    \"\"\"A netcdf-like variable consisting of dimensions, data and attributes\n    which describe a single Array. A single Variable object is not fully\n    described outside the context of its parent Dataset (if you want such a\n    fully described object, use a DataArray instead).\n\n    The main functional difference between Variables and numpy arrays is that\n    numerical operations on Variables implement array broadcasting by dimension\n    name. For example, adding an Variable with dimensions `('time',)` to\n    another Variable with dimensions `('space',)` results in a new Variable\n    with dimensions `('time', 'space')`. Furthermore, numpy reduce operations\n    like ``mean`` or ``sum`` are overwritten to take a \"dimension\" argument\n    instead of an \"axis\".\n\n    Variables are light-weight objects used as the building block for datasets.\n    They are more primitive objects, so operations with them provide marginally\n    higher performance than using DataArrays. However, manipulating data in the\n    form of a Dataset or DataArray should almost always be preferred, because\n    they can use more complete metadata in context of coordinate labels.\n    \"\"\"\n\n    __slots__ = (\"_dims\", \"_data\", \"_attrs\", \"_encoding\")\n\n    def __init__(self, dims, data, attrs=None, encoding=None, fastpath=False):\n        \"\"\"\n        Parameters\n        ----------\n        dims : str or sequence of str\n            Name(s) of the the data dimension(s). Must be either a string (only\n            for 1D data) or a sequence of strings with length equal to the\n            number of dimensions.\n        data : array_like\n            Data array which supports numpy-like data access.\n        attrs : dict_like or None, optional\n            Attributes to assign to the new variable. If None (default), an\n            empty attribute dictionary is initialized.\n        encoding : dict_like or None, optional\n            Dictionary specifying how to encode this array's data into a\n            serialized format like netCDF4. Currently used keys (for netCDF)\n            include '_FillValue', 'scale_factor', 'add_offset' and 'dtype'.\n            Well-behaved code to serialize a Variable should ignore\n            unrecognized encoding items.\n        \"\"\"\n        self._data = as_compatible_data(data, fastpath=fastpath)\n        self._dims = self._parse_dimensions(dims)\n        self._attrs = None\n        self._encoding = None\n        if attrs is not None:\n            self.attrs = attrs\n        if encoding is not None:\n            self.encoding = encoding\n\n    @property\n    def dtype(self):\n        return self._data.dtype\n\n    @property\n    def shape(self):\n        return self._data.shape\n\n    @property\n    def nbytes(self):\n        return self.size * self.dtype.itemsize\n\n    @property\n    def _in_memory(self):\n        return isinstance(\n            self._data, (np.ndarray, np.number, PandasIndexingAdapter)\n        ) or (\n            isinstance(self._data, indexing.MemoryCachedArray)\n            and isinstance(self._data.array, indexing.NumpyIndexingAdapter)\n        )\n\n    @property\n    def data(self):\n        if is_duck_array(self._data):\n            return self._data\n        else:\n            return self.values\n\n    @data.setter\n    def data(self, data):\n        data = as_compatible_data(data)\n        if data.shape != self.shape:\n            raise ValueError(\n                f\"replacement data must match the Variable's shape. \"\n                f\"replacement data has shape {data.shape}; Variable has shape {self.shape}\"\n            )\n        self._data = data\n\n    def astype(\n        self: T_Variable,\n        dtype,\n        *,\n        order=None,\n        casting=None,\n        subok=None,\n        copy=None,\n        keep_attrs=True,\n    ) -> T_Variable:\n        \"\"\"\n        Copy of the Variable object, with data cast to a specified type.\n\n        Parameters\n        ----------\n        dtype : str or dtype\n            Typecode or data-type to which the array is cast.\n        order : {'C', 'F', 'A', 'K'}, optional\n            Controls the memory layout order of the result. \u2018C\u2019 means C order,\n            \u2018F\u2019 means Fortran order, \u2018A\u2019 means \u2018F\u2019 order if all the arrays are\n            Fortran contiguous, \u2018C\u2019 order otherwise, and \u2018K\u2019 means as close to\n            the order the array elements appear in memory as possible.\n        casting : {'no', 'equiv', 'safe', 'same_kind', 'unsafe'}, optional\n            Controls what kind of data casting may occur.\n\n            * 'no' means the data types should not be cast at all.\n            * 'equiv' means only byte-order changes are allowed.\n            * 'safe' means only casts which can preserve values are allowed.\n            * 'same_kind' means only safe casts or casts within a kind,\n              like float64 to float32, are allowed.\n            * 'unsafe' means any data conversions may be done.\n        subok : bool, optional\n            If True, then sub-classes will be passed-through, otherwise the\n            returned array will be forced to be a base-class array.\n        copy : bool, optional\n            By default, astype always returns a newly allocated array. If this\n            is set to False and the `dtype` requirement is satisfied, the input\n            array is returned instead of a copy.\n        keep_attrs : bool, optional\n            By default, astype keeps attributes. Set to False to remove\n            attributes in the returned object.\n\n        Returns\n        -------\n        out : same as object\n            New object with data cast to the specified type.\n\n        Notes\n        -----\n        The ``order``, ``casting``, ``subok`` and ``copy`` arguments are only passed\n        through to the ``astype`` method of the underlying array when a value\n        different than ``None`` is supplied.\n        Make sure to only supply these arguments if the underlying array class\n        supports them.\n\n        See Also\n        --------\n        numpy.ndarray.astype\n        dask.array.Array.astype\n        sparse.COO.astype\n        \"\"\"\n        from .computation import apply_ufunc\n\n        kwargs = dict(order=order, casting=casting, subok=subok, copy=copy)\n        kwargs = {k: v for k, v in kwargs.items() if v is not None}\n\n        return apply_ufunc(\n            duck_array_ops.astype,\n            self,\n            dtype,\n            kwargs=kwargs,\n            keep_attrs=keep_attrs,\n            dask=\"allowed\",\n        )\n\n    def load(self, **kwargs):\n        \"\"\"Manually trigger loading of this variable's data from disk or a\n        remote source into memory and return this variable.\n\n        Normally, it should not be necessary to call this method in user code,\n        because all xarray functions should either work on deferred data or\n        load data automatically.\n\n        Parameters\n        ----------\n        **kwargs : dict\n            Additional keyword arguments passed on to ``dask.array.compute``.\n\n        See Also\n        --------\n        dask.array.compute\n        \"\"\"\n        if is_duck_dask_array(self._data):\n            self._data = as_compatible_data(self._data.compute(**kwargs))\n        elif not is_duck_array(self._data):\n            self._data = np.asarray(self._data)\n        return self\n\n    def compute(self, **kwargs):\n        \"\"\"Manually trigger loading of this variable's data from disk or a\n        remote source into memory and return a new variable. The original is\n        left unaltered.\n\n        Normally, it should not be necessary to call this method in user code,\n        because all xarray functions should either work on deferred data or\n        load data automatically.\n\n        Parameters\n        ----------\n        **kwargs : dict\n            Additional keyword arguments passed on to ``dask.array.compute``.\n\n        See Also\n        --------\n        dask.array.compute\n        \"\"\"\n        new = self.copy(deep=False)\n        return new.load(**kwargs)\n\n    def __dask_tokenize__(self):\n        # Use v.data, instead of v._data, in order to cope with the wrappers\n        # around NetCDF and the like\n        from dask.base import normalize_token\n\n        return normalize_token((type(self), self._dims, self.data, self._attrs))\n\n    def __dask_graph__(self):\n        if is_duck_dask_array(self._data):\n            return self._data.__dask_graph__()\n        else:\n            return None\n\n    def __dask_keys__(self):\n        return self._data.__dask_keys__()\n\n    def __dask_layers__(self):\n        return self._data.__dask_layers__()\n\n    @property\n    def __dask_optimize__(self):\n        return self._data.__dask_optimize__\n\n    @property\n    def __dask_scheduler__(self):\n        return self._data.__dask_scheduler__\n\n    def __dask_postcompute__(self):\n        array_func, array_args = self._data.__dask_postcompute__()\n        return self._dask_finalize, (array_func,) + array_args\n\n    def __dask_postpersist__(self):\n        array_func, array_args = self._data.__dask_postpersist__()\n        return self._dask_finalize, (array_func,) + array_args\n\n    def _dask_finalize(self, results, array_func, *args, **kwargs):\n        data = array_func(results, *args, **kwargs)\n        return Variable(self._dims, data, attrs=self._attrs, encoding=self._encoding)\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to view the specific `rolling_window` implementation in `Variable` to understand how it handles `center=True`, so I can mirror that behavior in `DataArrayRolling.__iter__`. I'll print a focused range around the `rolling_window` method.\n\n```bash\ncd /testbed && sed -n '2210,2305p' xarray/core/variable.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce92QdzwFhsOHXyot2MbxTNfUAEtK",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to view the specific `rolling_window` implementation in `Variable` to understand how it handles `center=True`, so I can mirror that behavior in `DataArrayRolling.__iter__`. I'll print a focused range around the `rolling_window` method.\n\n```bash\ncd /testbed && sed -n '2210,2305p' xarray/core/variable.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683898,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 10532,
+            "completion_tokens": 124,
+            "total_tokens": 10656,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 32,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.014405000000000001
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n    def rolling_window(\n        self, dim, window, window_dim, center=False, fill_value=dtypes.NA\n    ):\n        \"\"\"\n        Make a rolling_window along dim and add a new_dim to the last place.\n\n        Parameters\n        ----------\n        dim : str\n            Dimension over which to compute rolling_window.\n            For nd-rolling, should be list of dimensions.\n        window : int\n            Window size of the rolling\n            For nd-rolling, should be list of integers.\n        window_dim : str\n            New name of the window dimension.\n            For nd-rolling, should be list of strings.\n        center : bool, default: False\n            If True, pad fill_value for both ends. Otherwise, pad in the head\n            of the axis.\n        fill_value\n            value to be filled.\n\n        Returns\n        -------\n        Variable that is a view of the original array with a added dimension of\n        size w.\n        The return dim: self.dims + (window_dim, )\n        The return shape: self.shape + (window, )\n\n        Examples\n        --------\n        >>> v = Variable((\"a\", \"b\"), np.arange(8).reshape((2, 4)))\n        >>> v.rolling_window(\"b\", 3, \"window_dim\")\n        <xarray.Variable (a: 2, b: 4, window_dim: 3)>\n        array([[[nan, nan,  0.],\n                [nan,  0.,  1.],\n                [ 0.,  1.,  2.],\n                [ 1.,  2.,  3.]],\n        <BLANKLINE>\n               [[nan, nan,  4.],\n                [nan,  4.,  5.],\n                [ 4.,  5.,  6.],\n                [ 5.,  6.,  7.]]])\n\n        >>> v.rolling_window(\"b\", 3, \"window_dim\", center=True)\n        <xarray.Variable (a: 2, b: 4, window_dim: 3)>\n        array([[[nan,  0.,  1.],\n                [ 0.,  1.,  2.],\n                [ 1.,  2.,  3.],\n                [ 2.,  3., nan]],\n        <BLANKLINE>\n               [[nan,  4.,  5.],\n                [ 4.,  5.,  6.],\n                [ 5.,  6.,  7.],\n                [ 6.,  7., nan]]])\n        \"\"\"\n        if fill_value is dtypes.NA:  # np.nan is passed\n            dtype, fill_value = dtypes.maybe_promote(self.dtype)\n            var = self.astype(dtype, copy=False)\n        else:\n            dtype = self.dtype\n            var = self\n\n        if utils.is_scalar(dim):\n            for name, arg in zip(\n                [\"window\", \"window_dim\", \"center\"], [window, window_dim, center]\n            ):\n                if not utils.is_scalar(arg):\n                    raise ValueError(\n                        f\"Expected {name}={arg!r} to be a scalar like 'dim'.\"\n                    )\n            dim = [dim]\n\n        # dim is now a list\n        nroll = len(dim)\n        if utils.is_scalar(window):\n            window = [window] * nroll\n        if utils.is_scalar(window_dim):\n            window_dim = [window_dim] * nroll\n        if utils.is_scalar(center):\n            center = [center] * nroll\n        if (\n            len(dim) != len(window)\n            or len(dim) != len(window_dim)\n            or len(dim) != len(center)\n        ):\n            raise ValueError(\n                \"'dim', 'window', 'window_dim', and 'center' must be the same length. \"\n                f\"Received dim={dim!r}, window={window!r}, window_dim={window_dim!r},\"\n                f\" and center={center!r}.\"\n            )\n\n        pads = {}\n        for d, win, cent in zip(dim, window, center):\n            if cent:\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to see the rest of the `rolling_window` implementation, especially how it computes padding and alignment when `center=True`, to replicate that centering behavior in `DataArrayRolling.__iter__`.\n\n```bash\ncd /testbed && sed -n '2305,2395p' xarray/core/variable.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce92VVqvcKp2MDE0MHXcQIksLsJw1",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to see the rest of the `rolling_window` implementation, especially how it computes padding and alignment when `center=True`, to replicate that centering behavior in `DataArrayRolling.__iter__`.\n\n```bash\ncd /testbed && sed -n '2305,2395p' xarray/core/variable.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683903,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 11519,
+            "completion_tokens": 86,
+            "total_tokens": 11605,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 5,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 8192
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0060427499999999995
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n            if cent:\n                start = win // 2  # 10 -> 5,  9 -> 4\n                end = win - 1 - start\n                pads[d] = (start, end)\n            else:\n                pads[d] = (win - 1, 0)\n\n        padded = var.pad(pads, mode=\"constant\", constant_values=fill_value)\n        axis = [self.get_axis_num(d) for d in dim]\n        new_dims = self.dims + tuple(window_dim)\n        return Variable(\n            new_dims,\n            duck_array_ops.sliding_window_view(\n                padded.data, window_shape=window, axis=axis\n            ),\n        )\n\n    def coarsen(\n        self, windows, func, boundary=\"exact\", side=\"left\", keep_attrs=None, **kwargs\n    ):\n        \"\"\"\n        Apply reduction function.\n        \"\"\"\n        windows = {k: v for k, v in windows.items() if k in self.dims}\n\n        if keep_attrs is None:\n            keep_attrs = _get_keep_attrs(default=True)\n\n        if keep_attrs:\n            _attrs = self.attrs\n        else:\n            _attrs = None\n\n        if not windows:\n            return self._replace(attrs=_attrs)\n\n        reshaped, axes = self.coarsen_reshape(windows, boundary, side)\n        if isinstance(func, str):\n            name = func\n            func = getattr(duck_array_ops, name, None)\n            if func is None:\n                raise NameError(f\"{name} is not a valid method.\")\n\n        return self._replace(data=func(reshaped, axis=axes, **kwargs), attrs=_attrs)\n\n    def coarsen_reshape(self, windows, boundary, side):\n        \"\"\"\n        Construct a reshaped-array for coarsen\n        \"\"\"\n        if not utils.is_dict_like(boundary):\n            boundary = {d: boundary for d in windows.keys()}\n\n        if not utils.is_dict_like(side):\n            side = {d: side for d in windows.keys()}\n\n        # remove unrelated dimensions\n        boundary = {k: v for k, v in boundary.items() if k in windows}\n        side = {k: v for k, v in side.items() if k in windows}\n\n        for d, window in windows.items():\n            if window <= 0:\n                raise ValueError(\n                    f\"window must be > 0. Given {window} for dimension {d}\"\n                )\n\n        variable = self\n        for d, window in windows.items():\n            # trim or pad the object\n            size = variable.shape[self._get_axis_num(d)]\n            n = int(size / window)\n            if boundary[d] == \"exact\":\n                if n * window != size:\n                    raise ValueError(\n                        f\"Could not coarsen a dimension of size {size} with \"\n                        f\"window {window} and boundary='exact'. Try a different 'boundary' option.\"\n                    )\n            elif boundary[d] == \"trim\":\n                if side[d] == \"left\":\n                    variable = variable.isel({d: slice(0, window * n)})\n                else:\n                    excess = size - window * n\n                    variable = variable.isel({d: slice(excess, None)})\n            elif boundary[d] == \"pad\":  # pad\n                pad = window * n - size\n                if pad < 0:\n                    pad += window\n                if side[d] == \"left\":\n                    pad_width = {d: (0, pad)}\n                else:\n                    pad_width = {d: (pad, 0)}\n                variable = variable.pad(pad_width, mode=\"constant\")\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to see how `DataArrayRolling.reduce` uses `Variable.rolling_window` and applies `center` and `min_periods`, so I can ensure that a revised `__iter__` matches that behavior (including start/stop indices and NaN handling).\n\n```bash\ncd /testbed && sed -n '335,520p' xarray/core/rolling.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce92XF5Bv654tj3rAQPo1zOxoOFwO",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to see how `DataArrayRolling.reduce` uses `Variable.rolling_window` and applies `center` and `min_periods`, so I can ensure that a revised `__iter__` matches that behavior (including start/stop indices and NaN handling).\n\n```bash\ncd /testbed && sed -n '335,520p' xarray/core/rolling.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683905,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 12373,
+            "completion_tokens": 790,
+            "total_tokens": 13163,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 697,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 11520
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.01040625
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n        >>> rolling.construct(\"window_dim\")\n        <xarray.DataArray (a: 2, b: 4, window_dim: 3)>\n        array([[[nan,  0.,  1.],\n                [ 0.,  1.,  2.],\n                [ 1.,  2.,  3.],\n                [ 2.,  3., nan]],\n        <BLANKLINE>\n               [[nan,  4.,  5.],\n                [ 4.,  5.,  6.],\n                [ 5.,  6.,  7.],\n                [ 6.,  7., nan]]])\n        Dimensions without coordinates: a, b, window_dim\n\n        \"\"\"\n\n        return self._construct(\n            self.obj,\n            window_dim=window_dim,\n            stride=stride,\n            fill_value=fill_value,\n            keep_attrs=keep_attrs,\n            **window_dim_kwargs,\n        )\n\n    def _construct(\n        self,\n        obj: DataArray,\n        window_dim: Hashable | Mapping[Any, Hashable] | None = None,\n        stride: int | Mapping[Any, int] = 1,\n        fill_value: Any = dtypes.NA,\n        keep_attrs: bool | None = None,\n        **window_dim_kwargs: Hashable,\n    ) -> DataArray:\n        from .dataarray import DataArray\n\n        keep_attrs = self._get_keep_attrs(keep_attrs)\n\n        if window_dim is None:\n            if len(window_dim_kwargs) == 0:\n                raise ValueError(\n                    \"Either window_dim or window_dim_kwargs need to be specified.\"\n                )\n            window_dim = {d: window_dim_kwargs[str(d)] for d in self.dim}\n\n        window_dims = self._mapping_to_list(\n            window_dim, allow_default=False, allow_allsame=False  # type: ignore[arg-type]  # https://github.com/python/mypy/issues/12506\n        )\n        strides = self._mapping_to_list(stride, default=1)\n\n        window = obj.variable.rolling_window(\n            self.dim, self.window, window_dims, self.center, fill_value=fill_value\n        )\n\n        attrs = obj.attrs if keep_attrs else {}\n\n        result = DataArray(\n            window,\n            dims=obj.dims + tuple(window_dims),\n            coords=obj.coords,\n            attrs=attrs,\n            name=obj.name,\n        )\n        return result.isel({d: slice(None, None, s) for d, s in zip(self.dim, strides)})\n\n    def reduce(\n        self, func: Callable, keep_attrs: bool | None = None, **kwargs: Any\n    ) -> DataArray:\n        \"\"\"Reduce the items in this group by applying `func` along some\n        dimension(s).\n\n        Parameters\n        ----------\n        func : callable\n            Function which can be called in the form\n            `func(x, **kwargs)` to return the result of collapsing an\n            np.ndarray over an the rolling dimension.\n        keep_attrs : bool, default: None\n            If True, the attributes (``attrs``) will be copied from the original\n            object to the new one. If False, the new object will be returned\n            without attributes. If None uses the global default.\n        **kwargs : dict\n            Additional keyword arguments passed on to `func`.\n\n        Returns\n        -------\n        reduced : DataArray\n            Array with summarized data.\n\n        Examples\n        --------\n        >>> da = xr.DataArray(np.arange(8).reshape(2, 4), dims=(\"a\", \"b\"))\n        >>> rolling = da.rolling(b=3)\n        >>> rolling.construct(\"window_dim\")\n        <xarray.DataArray (a: 2, b: 4, window_dim: 3)>\n        array([[[nan, nan,  0.],\n                [nan,  0.,  1.],\n                [ 0.,  1.,  2.],\n                [ 1.,  2.,  3.]],\n        <BLANKLINE>\n               [[nan, nan,  4.],\n                [nan,  4.,  5.],\n                [ 4.,  5.,  6.],\n                [ 5.,  6.,  7.]]])\n        Dimensions without coordinates: a, b, window_dim\n\n        >>> rolling.reduce(np.sum)\n        <xarray.DataArray (a: 2, b: 4)>\n        array([[nan, nan,  3.,  6.],\n               [nan, nan, 15., 18.]])\n        Dimensions without coordinates: a, b\n\n        >>> rolling = da.rolling(b=3, min_periods=1)\n        >>> rolling.reduce(np.nansum)\n        <xarray.DataArray (a: 2, b: 4)>\n        array([[ 0.,  1.,  3.,  6.],\n               [ 4.,  9., 15., 18.]])\n        Dimensions without coordinates: a, b\n        \"\"\"\n\n        keep_attrs = self._get_keep_attrs(keep_attrs)\n\n        rolling_dim = {\n            d: utils.get_temp_dimname(self.obj.dims, f\"_rolling_dim_{d}\")\n            for d in self.dim\n        }\n\n        # save memory with reductions GH4325\n        fillna = kwargs.pop(\"fillna\", dtypes.NA)\n        if fillna is not dtypes.NA:\n            obj = self.obj.fillna(fillna)\n        else:\n            obj = self.obj\n        windows = self._construct(\n            obj, rolling_dim, keep_attrs=keep_attrs, fill_value=fillna\n        )\n\n        result = windows.reduce(\n            func, dim=list(rolling_dim.values()), keep_attrs=keep_attrs, **kwargs\n        )\n\n        # Find valid windows based on count.\n        counts = self._counts(keep_attrs=False)\n        return result.where(counts >= self.min_periods)\n\n    def _counts(self, keep_attrs: bool | None) -> DataArray:\n        \"\"\"Number of non-nan entries in each rolling window.\"\"\"\n\n        rolling_dim = {\n            d: utils.get_temp_dimname(self.obj.dims, f\"_rolling_dim_{d}\")\n            for d in self.dim\n        }\n        # We use False as the fill_value instead of np.nan, since boolean\n        # array is faster to be reduced than object array.\n        # The use of skipna==False is also faster since it does not need to\n        # copy the strided array.\n        counts = (\n            self.obj.notnull(keep_attrs=keep_attrs)\n            .rolling(\n                {d: w for d, w in zip(self.dim, self.window)},\n                center={d: self.center[i] for i, d in enumerate(self.dim)},\n            )\n            .construct(rolling_dim, fill_value=False, keep_attrs=keep_attrs)\n            .sum(dim=list(rolling_dim.values()), skipna=False, keep_attrs=keep_attrs)\n        )\n        return counts\n\n    def _bottleneck_reduce(self, func, keep_attrs, **kwargs):\n        from .dataarray import DataArray\n\n        # bottleneck doesn't allow min_count to be 0, although it should\n        # work the same as if min_count = 1\n        # Note bottleneck only works with 1d-rolling.\n        if self.min_periods is not None and self.min_periods == 0:\n            min_count = 1\n        else:\n            min_count = self.min_periods\n\n        axis = self.obj.get_axis_num(self.dim[0])\n\n        padded = self.obj.variable\n        if self.center[0]:\n            if is_duck_dask_array(padded.data):\n                # workaround to make the padded chunk size larger than\n                # self.window - 1\n                shift = -(self.window[0] + 1) // 2\n                offset = (self.window[0] - 1) // 2\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I will update `DataArrayRolling.__iter__` so that when `center=True` it uses start/stop indices consistent with the padding logic in `Variable.rolling_window`, yielding centered windows and keeping existing behavior for `center=False`. I'll do this by running a small Python script that rewrites the `__iter__` method in `xarray/core/rolling.py`.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"xarray/core/rolling.py\")\ntext = path.read_text()\n\nold = '''\n    def __iter__(self) -> Iterator[tuple[RollingKey, DataArray]]:\n        if self.ndim > 1:\n            raise ValueError(\"__iter__ is only supported for 1d-rolling\")\n        stops = np.arange(1, len(self.window_labels) + 1)\n        starts = stops - int(self.window[0])\n        starts[: int(self.window[0])] = 0\n        for (label, start, stop) in zip(self.window_labels, starts, stops):\n            window = self.obj.isel({self.dim[0]: slice(start, stop)})\n\n            counts = window.count(dim=self.dim[0])\n            window = window.where(counts >= self.min_periods)\n\n            yield (label, window)\n'''\n\nnew = '''\n    def __iter__(self) -> Iterator[tuple[RollingKey, DataArray]]:\n        if self.ndim > 1:\n            raise ValueError(\"__iter__ is only supported for 1d-rolling\")\n\n        dim = self.dim[0]\n        win = int(self.window[0])\n        n = self.obj.sizes[dim]\n\n        # Match the padding / centering behavior used by Variable.rolling_window\n        if self.center[0]:\n            # center=True -> pads[d] = (win // 2, win - 1 - win // 2)\n            left_pad = win // 2\n        else:\n            # center=False -> pads[d] = (win - 1, 0)\n            left_pad = win - 1\n\n        indices = np.arange(n)\n        starts = indices - left_pad\n        stops = indices - left_pad + win\n\n        # Clip to the valid range of the underlying array\n        starts = np.clip(starts, 0, n)\n        stops = np.clip(stops, 0, n)\n\n        for label, start, stop in zip(self.window_labels, starts, stops):\n            window = self.obj.isel({dim: slice(int(start), int(stop))})\n\n            counts = window.count(dim=dim)\n            window = window.where(counts >= self.min_periods)\n\n            yield (label, window)\n'''\n\nif old not in text:\n    raise SystemExit(\"Expected old __iter__ block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce92qmB7bnAx2jDpU9DR0guI4oI8F",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I will update `DataArrayRolling.__iter__` so that when `center=True` it uses start/stop indices consistent with the padding logic in `Variable.rolling_window`, yielding centered windows and keeping existing behavior for `center=False`. I'll do this by running a small Python script that rewrites the `__iter__` method in `xarray/core/rolling.py`.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"xarray/core/rolling.py\")\ntext = path.read_text()\n\nold = '''\n    def __iter__(self) -> Iterator[tuple[RollingKey, DataArray]]:\n        if self.ndim > 1:\n            raise ValueError(\"__iter__ is only supported for 1d-rolling\")\n        stops = np.arange(1, len(self.window_labels) + 1)\n        starts = stops - int(self.window[0])\n        starts[: int(self.window[0])] = 0\n        for (label, start, stop) in zip(self.window_labels, starts, stops):\n            window = self.obj.isel({self.dim[0]: slice(start, stop)})\n\n            counts = window.count(dim=self.dim[0])\n            window = window.where(counts >= self.min_periods)\n\n            yield (label, window)\n'''\n\nnew = '''\n    def __iter__(self) -> Iterator[tuple[RollingKey, DataArray]]:\n        if self.ndim > 1:\n            raise ValueError(\"__iter__ is only supported for 1d-rolling\")\n\n        dim = self.dim[0]\n        win = int(self.window[0])\n        n = self.obj.sizes[dim]\n\n        # Match the padding / centering behavior used by Variable.rolling_window\n        if self.center[0]:\n            # center=True -> pads[d] = (win // 2, win - 1 - win // 2)\n            left_pad = win // 2\n        else:\n            # center=False -> pads[d] = (win - 1, 0)\n            left_pad = win - 1\n\n        indices = np.arange(n)\n        starts = indices - left_pad\n        stops = indices - left_pad + win\n\n        # Clip to the valid range of the underlying array\n        starts = np.clip(starts, 0, n)\n        stops = np.clip(stops, 0, n)\n\n        for label, start, stop in zip(self.window_labels, starts, stops):\n            window = self.obj.isel({dim: slice(int(start), int(stop))})\n\n            counts = window.count(dim=dim)\n            window = window.where(counts >= self.min_periods)\n\n            yield (label, window)\n'''\n\nif old not in text:\n    raise SystemExit(\"Expected old __iter__ block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763683924,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 14154,
+            "completion_tokens": 5115,
+            "total_tokens": 19269,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 4507,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 12288
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0550185
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I should verify the new iterator behavior against the example in the PR description and then run the rolling test suite to ensure nothing regresses.\n\n```bash\ncd /testbed && python - << 'PY'\nimport numpy as np\nimport xarray as xr\n\nmy_data = xr.DataArray(np.arange(1,10), dims=\"x\")\n\nprint(\"Data:\", my_data.values)\n\n# Option 1: center-justified rolling mean via built-in\nresult1 = my_data.rolling(x=3, center=True).mean().values\nprint(\"Built-in centered mean:\", result1)\n\n# Option 2: manual iteration over rolling windows\nmy_data_rolling = my_data.rolling(x=3, center=True)\nresult2 = [window.mean().values.item() for label, window in my_data_rolling]\nprint(\"Manual iteration means:\", np.array(result2))\n\n# Also check windows for a small example to ensure centering behavior\nda = xr.DataArray(np.arange(5), dims=\"x\")\nfor center in (False, True):\n    print(f\"\\ncenter={center}\")\n    r = da.rolling(x=3, center=center)\n    for i, (label, window) in enumerate(r):\n        print(f\"i={i}, label={label.item()}, window_indices={window['x'].values}, window_values={window.values}\")\nPY\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce94TLTjk5wUjewJJe71o4KDZENPC",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I should verify the new iterator behavior against the example in the PR description and then run the rolling test suite to ensure nothing regresses.\n\n```bash\ncd /testbed && python - << 'PY'\nimport numpy as np\nimport xarray as xr\n\nmy_data = xr.DataArray(np.arange(1,10), dims=\"x\")\n\nprint(\"Data:\", my_data.values)\n\n# Option 1: center-justified rolling mean via built-in\nresult1 = my_data.rolling(x=3, center=True).mean().values\nprint(\"Built-in centered mean:\", result1)\n\n# Option 2: manual iteration over rolling windows\nmy_data_rolling = my_data.rolling(x=3, center=True)\nresult2 = [window.mean().values.item() for label, window in my_data_rolling]\nprint(\"Manual iteration means:\", np.array(result2))\n\n# Also check windows for a small example to ensure centering behavior\nda = xr.DataArray(np.arange(5), dims=\"x\")\nfor center in (False, True):\n    print(f\"\\ncenter={center}\")\n    r = da.rolling(x=3, center=center)\n    for i, (label, window) in enumerate(r):\n        print(f\"i={i}, label={label.item()}, window_indices={window['x'].values}, window_values={window.values}\")\nPY\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763684025,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 14778,
+            "completion_tokens": 329,
+            "total_tokens": 15107,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 35,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 14080
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.005922500000000001
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\nData: [1 2 3 4 5 6 7 8 9]\nBuilt-in centered mean: [nan  2.  3.  4.  5.  6.  7.  8. nan]\nManual iteration means: [nan  2.  3.  4.  5.  6.  7.  8. nan]\n\ncenter=False\ni=0, label=0, window_indices=[0], window_values=[nan]\ni=1, label=1, window_indices=[0 1], window_values=[nan nan]\ni=2, label=2, window_indices=[0 1 2], window_values=[0. 1. 2.]\ni=3, label=3, window_indices=[0 1 2], window_values=[1. 2. 3.]\ni=4, label=4, window_indices=[0 1 2], window_values=[2. 3. 4.]\n\ncenter=True\ni=0, label=0, window_indices=[0 1], window_values=[nan nan]\ni=1, label=1, window_indices=[0 1 2], window_values=[0. 1. 2.]\ni=2, label=2, window_indices=[0 1 2], window_values=[1. 2. 3.]\ni=3, label=3, window_indices=[0 1 2], window_values=[2. 3. 4.]\ni=4, label=4, window_indices=[0 1], window_values=[nan nan]\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The manual test matches the desired behavior; now I should run the existing rolling-related tests to ensure there are no regressions and that behavior is consistent across the library.\n\n```bash\ncd /testbed && pytest xarray/tests/test_rolling.py -q\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce94boxkol5yV4EPdx28y3S3gEcPC",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The manual test matches the desired behavior; now I should run the existing rolling-related tests to ensure there are no regressions and that behavior is consistent across the library.\n\n```bash\ncd /testbed && pytest xarray/tests/test_rolling.py -q\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763684033,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 15436,
+            "completion_tokens": 80,
+            "total_tokens": 15516,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 14,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 14720
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.003535
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n........................................................................ [  3%]\n........................................................................ [  7%]\n........................................................................ [ 11%]\n........................................................................ [ 15%]\n........................................................................ [ 19%]\n........................................................................ [ 23%]\n........................................................................ [ 27%]\n........................................................................ [ 31%]\n........................................................................ [ 35%]\n........................................................................ [ 39%]\n........................................................................ [ 43%]\n........................................................................ [ 47%]\n........................................................................ [ 51%]\n........................................................................ [ 55%]\nssssssssssssssss........................................................ [ 59%]\n........................................................................ [ 63%]\n........................................................................ [ 67%]\n........................................................................ [ 70%]\n........................................................................ [ 74%]\n........................................................................ [ 78%]\n................ssssssssssssssss........................................ [ 82%]\n........................................................................ [ 86%]\n........................................................................ [ 90%]\n........................................................................ [ 94%]\n........................................................................ [ 98%]\n....................XXXX..                                               [100%]\n1790 passed, 32 skipped, 4 xpassed in 44.92s\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The fix has been implemented and validated by both a direct reproduction script and the rolling test suite. I\u2019ll now submit the work by marking the task complete and showing the staged diff.\n\n```bash\ncd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-Ce95PALeonfYyPfNP0hT5Cc5OCBMc",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The fix has been implemented and validated by both a direct reproduction script and the rolling test suite. I\u2019ll now submit the work by marking the task complete and showing the staged diff.\n\n```bash\ncd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763684083,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 15732,
+            "completion_tokens": 94,
+            "total_tokens": 15826,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 17,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 15360
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.003325
+      }
+    },
+    {
+      "role": "user",
+      "content": "diff --git a/xarray/core/rolling.py b/xarray/core/rolling.py\nindex aef290f6..868081d8 100644\n--- a/xarray/core/rolling.py\n+++ b/xarray/core/rolling.py\n@@ -270,13 +270,31 @@ class DataArrayRolling(Rolling[\"DataArray\"]):\n     def __iter__(self) -> Iterator[tuple[RollingKey, DataArray]]:\n         if self.ndim > 1:\n             raise ValueError(\"__iter__ is only supported for 1d-rolling\")\n-        stops = np.arange(1, len(self.window_labels) + 1)\n-        starts = stops - int(self.window[0])\n-        starts[: int(self.window[0])] = 0\n-        for (label, start, stop) in zip(self.window_labels, starts, stops):\n-            window = self.obj.isel({self.dim[0]: slice(start, stop)})\n \n-            counts = window.count(dim=self.dim[0])\n+        dim = self.dim[0]\n+        win = int(self.window[0])\n+        n = self.obj.sizes[dim]\n+\n+        # Match the padding / centering behavior used by Variable.rolling_window\n+        if self.center[0]:\n+            # center=True -> pads[d] = (win // 2, win - 1 - win // 2)\n+            left_pad = win // 2\n+        else:\n+            # center=False -> pads[d] = (win - 1, 0)\n+            left_pad = win - 1\n+\n+        indices = np.arange(n)\n+        starts = indices - left_pad\n+        stops = indices - left_pad + win\n+\n+        # Clip to the valid range of the underlying array\n+        starts = np.clip(starts, 0, n)\n+        stops = np.clip(stops, 0, n)\n+\n+        for label, start, stop in zip(self.window_labels, starts, stops):\n+            window = self.obj.isel({dim: slice(int(start), int(stop))})\n+\n+            counts = window.count(dim=dim)\n             window = window.where(counts >= self.min_periods)\n \n             yield (label, window)\n"
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1",
+  "instance_id": "pydata__xarray-6744"
+}

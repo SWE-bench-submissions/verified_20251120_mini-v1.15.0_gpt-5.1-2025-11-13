@@ -1,0 +1,57 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 844c01e95e..02d487a0a6 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -569,7 +569,20 @@ class Model(metaclass=ModelBase):
+         return getattr(self, meta.pk.attname)
+ 
+     def _set_pk_val(self, value):
+-        return setattr(self, self._meta.pk.attname, value)
++        """Set the primary key value and keep parent links in sync.
++
++        In multi-table inheritance, parent models are linked via parent_link
++        OneToOneFields stored in ``self._meta.parents``. When the primary key
++        is reassigned on a child instance (including being set to ``None``),
++        keep those link fields synchronized so that save() semantics for
++        ``pk = None`` on child models match those of concrete models.
++        """
++        setattr(self, self._meta.pk.attname, value)
++        # Synchronize parent_link fields used for multi-table inheritance so
++        # that they always reflect the primary key value of this instance.
++        for parent, field in self._meta.parents.items():
++            if field is not None and getattr(field.remote_field, 'parent_link', False):
++                setattr(self, field.attname, value)
+ 
+     pk = property(_get_pk_val, _set_pk_val)
+ 
+@@ -803,10 +816,26 @@ class Model(metaclass=ModelBase):
+         meta = cls._meta
+         inserted = False
+         for parent, field in meta.parents.items():
+-            # Make sure the link fields are synced between parent and self.
+-            if (field and getattr(self, parent._meta.pk.attname) is None and
+-                    getattr(self, field.attname) is not None):
+-                setattr(self, parent._meta.pk.attname, getattr(self, field.attname))
++            if field:
++                parent_pk = getattr(self, parent._meta.pk.attname)
++                link_pk = getattr(self, field.attname)
++                # Keep the parent primary key and the parent_link field in sync.
++                if parent_pk is None and link_pk is not None:
++                    if self._state.adding:
++                        # For new instances with an explicit parent_link to an
++                        # existing parent row, adopt that primary key.
++                        setattr(self, parent._meta.pk.attname, link_pk)
++                    else:
++                        # For existing instances that have had their primary
++                        # key cleared (e.g. pk = None in order to create a
++                        # copy), null out the parent_link so that a new parent
++                        # instance is saved instead of updating the existing
++                        # one.
++                        setattr(self, field.attname, None)
++                elif parent_pk is not None and link_pk is None:
++                    # If only the primary key is set, ensure the parent_link
++                    # field matches it.
++                    setattr(self, field.attname, parent_pk)
+             parent_inserted = self._save_parents(cls=parent, using=using, update_fields=update_fields)
+             updated = self._save_table(
+                 cls=parent, using=using, update_fields=update_fields,

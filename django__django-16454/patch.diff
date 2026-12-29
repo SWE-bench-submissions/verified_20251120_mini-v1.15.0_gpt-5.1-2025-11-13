@@ -1,0 +1,40 @@
+diff --git a/django/core/management/base.py b/django/core/management/base.py
+index abc6f79a15..fe348e2757 100644
+--- a/django/core/management/base.py
++++ b/django/core/management/base.py
+@@ -72,6 +72,35 @@ class CommandParser(ArgumentParser):
+             raise CommandError("Error: %s" % message)
+ 
+ 
++    def add_subparsers(self, **kwargs):
++        """
++        Add subparsers and ensure constructed subparsers created with
++        CommandParser inherit this parser's error-handling configuration.
++        """
++        subparsers = super().add_subparsers(**kwargs)
++        parser_class = getattr(subparsers, "_parser_class", None)
++
++        # Only inject custom kwargs when the subparser class supports them.
++        if not isinstance(parser_class, type) or not issubclass(parser_class, CommandParser):
++            return subparsers
++
++        parent_missing_args_message = self.missing_args_message
++        parent_called_from_command_line = self.called_from_command_line
++        original_add_parser = subparsers.add_parser
++
++        def add_parser(name, **subparser_kwargs):
++            subparser_kwargs.setdefault(
++                "missing_args_message", parent_missing_args_message
++            )
++            subparser_kwargs.setdefault(
++                "called_from_command_line", parent_called_from_command_line
++            )
++            return original_add_parser(name, **subparser_kwargs)
++
++        subparsers.add_parser = add_parser
++        return subparsers
++
++
+ def handle_default_options(options):
+     """
+     Include any default options that all commands should accept here

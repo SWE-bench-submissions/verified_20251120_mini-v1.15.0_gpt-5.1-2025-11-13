@@ -1,0 +1,49 @@
+diff --git a/django/core/management/__init__.py b/django/core/management/__init__.py
+index 5f2e64761e..b9bd65c398 100644
+--- a/django/core/management/__init__.py
++++ b/django/core/management/__init__.py
+@@ -129,13 +129,40 @@ def call_command(command_name, *args, **options):
+             else:
+                 yield opt
+ 
++    def get_groups(parser):
++        # Parser mutually exclusive groups, including those from sub-parser choices.
++        for group in parser._mutually_exclusive_groups:
++            yield group
++        for action in parser._actions:
++            if isinstance(action, _SubParsersAction):
++                for sub_parser in action.choices.values():
++                    yield from get_groups(sub_parser)
++
+     parser_actions = list(get_actions(parser))
++    parser_groups = list(get_groups(parser))
+     # Any required arguments which are passed in via **options must be passed
+     # to parse_args().
+-    parse_args += [
+-        '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
+-        for opt in parser_actions if opt.required and opt.dest in options
+-    ]
++    added_destinations = set()
++    for opt in parser_actions:
++        if opt.required and opt.dest in options and opt.option_strings:
++            parse_args.append(
++                '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
++            )
++            added_destinations.add(opt.dest)
++    # Required mutually exclusive groups must also get an argument passed via
++    # **options so that the parser can validate the group constraint.
++    for group in parser_groups:
++        if not group.required:
++            continue
++        for opt in group._group_actions:
++            if not opt.option_strings:
++                continue
++            if opt.dest in options and opt.dest not in added_destinations:
++                parse_args.append(
++                    '{}={}'.format(min(opt.option_strings), arg_options[opt.dest])
++                )
++                added_destinations.add(opt.dest)
++                break
+     defaults = parser.parse_args(args=parse_args)
+     defaults = dict(defaults._get_kwargs(), **arg_options)
+     # Raise an error if any unknown options were passed.

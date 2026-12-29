@@ -1,0 +1,185 @@
+diff --git a/setup.py b/setup.py
+index 5e822fe9b..77b63df38 100644
+--- a/setup.py
++++ b/setup.py
+@@ -15,22 +15,22 @@ if sys.version_info < (3, 5):
+     sys.exit(1)
+ 
+ install_requires = [
+-    'sphinxcontrib-applehelp',
+-    'sphinxcontrib-devhelp',
++    'sphinxcontrib-applehelp<=1.0.7',
++    'sphinxcontrib-devhelp<=1.0.5',
+     'sphinxcontrib-jsmath',
+-    'sphinxcontrib-htmlhelp',
+-    'sphinxcontrib-serializinghtml',
+-    'sphinxcontrib-qthelp',
+-    'Jinja2>=2.3',
++    'sphinxcontrib-htmlhelp<=2.0.4',
++    'sphinxcontrib-serializinghtml<=1.1.9',
++    'sphinxcontrib-qthelp<=1.0.6',
++    'Jinja2<3.0',
+     'Pygments>=2.0',
+     'docutils>=0.12',
+     'snowballstemmer>=1.1',
+     'babel>=1.3',
+-    'alabaster>=0.7,<0.8',
++    'alabaster>=0.7,<0.7.12',
+     'imagesize',
+     'requests>=2.5.0',
+     'setuptools',
+-    'packaging',
++    'packaging', 'markupsafe<=2.0.1',
+ ]
+ 
+ extras_require = {
+diff --git a/sphinx/application.py b/sphinx/application.py
+index bd23c86e7..b178a3d0b 100644
+--- a/sphinx/application.py
++++ b/sphinx/application.py
+@@ -564,10 +564,18 @@ class Sphinx:
+            Added the support for keyword arguments giving visit functions.
+         """
+         logger.debug('[app] adding node: %r', (node, kwargs))
+-        if not override and docutils.is_node_registered(node):
+-            logger.warning(__('node class %r is already registered, '
+-                              'its visitors will be overridden'),
+-                           node.__name__, type='app', subtype='add_node')
++        # Registering the same node class multiple times is effectively harmless
++        # if no new translation handlers are provided.  Only warn (and allow
++        # overriding) when ``override=True`` is explicitly requested.
++        if docutils.is_node_registered(node):
++            if override:
++                logger.warning(__('node class %r is already registered, '
++                                  'its visitors will be overridden'),
++                               node.__name__, type='app', subtype='add_node')
++            else:
++                # Silently ignore a duplicate registration of an existing node.
++                return
++
+         docutils.register_node(node)
+         self.registry.add_translation_handlers(node, **kwargs)
+ 
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index f8e4be999..a45999431 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -1044,32 +1044,41 @@ class DocstringSignatureMixin:
+                           RemovedInSphinx40Warning, stacklevel=2)
+         docstrings = self.get_doc()
+         self._new_docstrings = docstrings[:]
+-        result = None
++        signatures = []  # type: List[Tuple[str, str]]
+         for i, doclines in enumerate(docstrings):
+             # no lines in docstring, no match
+             if not doclines:
+                 continue
+-            # match first line of docstring against signature RE
+-            match = py_ext_sig_re.match(doclines[0])
+-            if not match:
+-                continue
+-            exmod, path, base, args, retann = match.groups()
+-            # the base name must match ours
+-            valid_names = [self.objpath[-1]]  # type: ignore
+-            if isinstance(self, ClassDocumenter):
+-                valid_names.append('__init__')
+-                if hasattr(self.object, '__mro__'):
+-                    valid_names.extend(cls.__name__ for cls in self.object.__mro__)
+-            if base not in valid_names:
+-                continue
+-            # re-prepare docstring to ignore more leading indentation
+-            tab_width = self.directive.state.document.settings.tab_width  # type: ignore
+-            self._new_docstrings[i] = prepare_docstring('\n'.join(doclines[1:]),
+-                                                        tabsize=tab_width)
+-            result = args, retann
+-            # don't look any further
+-            break
+-        return result
++            # collect one or more leading signature lines from the docstring
++            pos = 0
++            while pos < len(doclines):
++                line = doclines[pos]
++                match = py_ext_sig_re.match(line)
++                if not match:
++                    break
++                exmod, path, base, args, retann = match.groups()
++                # the base name must match ours
++                valid_names = [self.objpath[-1]]  # type: ignore
++                if isinstance(self, ClassDocumenter):
++                    valid_names.append('__init__')
++                    if hasattr(self.object, '__mro__'):
++                        valid_names.extend(cls.__name__ for cls in self.object.__mro__)
++                if base not in valid_names:
++                    break
++                signatures.append((args, retann))
++                pos += 1
++            if signatures:
++                # re-prepare docstring to ignore more leading indentation and
++                # to strip all collected signature lines from the docstring body
++                tab_width = self.directive.state.document.settings.tab_width  # type: ignore
++                self._new_docstrings[i] = prepare_docstring('\n'.join(doclines[pos:]),
++                                                            tabsize=tab_width)
++                # store all found signatures for later use; keep return value
++                # compatible by returning the first signature only
++                if len(signatures) > 1:
++                    self._signature_from_docstring = signatures  # type: ignore
++                return signatures[0]
++        return None
+ 
+     def get_doc(self, encoding: str = None, ignore: int = None) -> List[List[str]]:
+         if encoding is not None:
+@@ -1082,12 +1091,39 @@ class DocstringSignatureMixin:
+         return super().get_doc(None, ignore)  # type: ignore
+ 
+     def format_signature(self, **kwargs: Any) -> str:
++        # If enabled and no explicit signature is given, try to read one (or more)
++        # from the docstring.
++        multi = getattr(self, '_signature_from_docstring', None)  # type: ignore
+         if self.args is None and self.env.config.autodoc_docstring_signature:  # type: ignore
+-            # only act if a signature is not explicitly given already, and if
+-            # the feature is enabled
+             result = self._find_signature()
+             if result is not None:
+                 self.args, self.retann = result
++                multi = getattr(self, '_signature_from_docstring', None)  # type: ignore
++
++        # If multiple signatures were found at the start of the docstring (for example
++        # for overloaded methods as generated by tools like SWIG), render each of
++        # them as a separate signature line.
++        if multi:
++            sigs = []
++            for args, retann in multi:
++                if args is not None:
++                    formatted_args = "(%s)" % args
++                else:
++                    formatted_args = None
++
++                res = self.env.events.emit_firstresult(
++                    'autodoc-process-signature',
++                    self.objtype, self.fullname, self.object, self.options,
++                    formatted_args, retann)
++                if res:
++                    formatted_args, retann = res
++
++                if formatted_args is not None:
++                    sigs.append(formatted_args + ((' -> %s' % retann) if retann else ''))
++                else:
++                    sigs.append('')
++            return "\n".join(sigs)
++
+         return super().format_signature(**kwargs)  # type: ignore
+ 
+ 
+diff --git a/tox.ini b/tox.ini
+index d9f040544..bf39854b6 100644
+--- a/tox.ini
++++ b/tox.ini
+@@ -28,7 +28,7 @@ extras =
+ setenv =
+     PYTHONWARNINGS = all,ignore::ImportWarning:importlib._bootstrap_external,ignore::DeprecationWarning:site,ignore::DeprecationWarning:distutils
+ commands=
+-    pytest --durations 25 {posargs}
++    pytest -rA --durations 25 {posargs}
+ 
+ [testenv:flake8]
+ basepython = python3

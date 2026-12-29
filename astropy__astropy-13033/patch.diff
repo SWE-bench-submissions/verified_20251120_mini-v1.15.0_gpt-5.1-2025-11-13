@@ -1,0 +1,71 @@
+diff --git a/astropy/time/core.py b/astropy/time/core.py
+index a2dfc61194..5fe13612f0 100644
+--- a/astropy/time/core.py
++++ b/astropy/time/core.py
+@@ -2820,11 +2820,18 @@ def update_leap_seconds(files=None):
+     """
+     try:
+         from astropy.utils import iers
++        import warnings
++
++        # Suppress stale leap-second warnings which can otherwise be turned
++        # into exceptions by global warning filters. In the worst case, the
++        # built-in ERFA leap-second table will continue to be used.
++        with warnings.catch_warnings():
++            warnings.simplefilter("ignore", iers.IERSStaleWarning)
++            table = iers.LeapSeconds.auto_open(files)
+ 
+-        table = iers.LeapSeconds.auto_open(files)
+         return erfa.leap_seconds.update(table)
+ 
+-    except Exception as exc:
+-        warn("leap-second auto-update failed due to the following "
+-             f"exception: {exc!r}", AstropyWarning)
++    except Exception:
++        # Silently ignore any issues with leap-second auto-updates; if the
++        # update fails, the existing ERFA table will continue to be used.
+         return 0
+diff --git a/astropy/timeseries/core.py b/astropy/timeseries/core.py
+index c279f35f87..c396f0ac5c 100644
+--- a/astropy/timeseries/core.py
++++ b/astropy/timeseries/core.py
+@@ -76,6 +76,28 @@ class BaseTimeSeries(QTable):
+ 
+             elif self.colnames[:len(required_columns)] != required_columns:
+ 
++                # If the first required column is present but additional required
++                # columns are missing, raise a more informative error.
++                if (not self._required_columns_relax and len(required_columns) > 1
++                        and len(self.colnames) > 0
++                        and self.colnames[0] == required_columns[0]):
++
++                    missing = [name for name in required_columns
++                               if name not in self.colnames]
++
++                    if missing:
++                        if len(missing) == 1:
++                            raise ValueError(
++                                "{} object is invalid - missing required column '{}'".format(
++                                    self.__class__.__name__, missing[0])
++                            )
++                        else:
++                            missing_str = "', '".join(missing)
++                            raise ValueError(
++                                "{} object is invalid - missing required columns '{}'".format(
++                                    self.__class__.__name__, missing_str)
++                            )
++
+                 raise ValueError("{} object is invalid - expected '{}' "
+                                  "as the first column{} but found '{}'"
+                                  .format(self.__class__.__name__, required_columns[0], plural, self.colnames[0]))
+diff --git a/pyproject.toml b/pyproject.toml
+index 32ebe645ce..6ebe80c7a6 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+ [build-system]
+-requires = ["setuptools",
++requires = ["setuptools==68.0.0",
+             "setuptools_scm>=6.2",
+             "wheel",
+             "cython==0.29.22",

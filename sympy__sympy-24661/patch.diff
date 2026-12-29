@@ -1,0 +1,62 @@
+diff --git a/sympy/parsing/sympy_parser.py b/sympy/parsing/sympy_parser.py
+index 52711d1324..56e8f82eec 100644
+--- a/sympy/parsing/sympy_parser.py
++++ b/sympy/parsing/sympy_parser.py
+@@ -1186,6 +1186,57 @@ def visit_BinOp(self, node):
+             return new_node
+         return node
+ 
++    def visit_Compare(self, node):
++        left = self.visit(node.left)
++        comparators = [self.visit(c) for c in node.comparators]
++        rel_map = {
++            ast.Lt: 'Lt',
++            ast.Gt: 'Gt',
++            ast.LtE: 'Le',
++            ast.GtE: 'Ge',
++            ast.Eq: 'Eq',
++            ast.NotEq: 'Ne',
++        }
++        def make_rel(lhs, op, rhs):
++            op_type = op.__class__
++            if op_type not in rel_map:
++                return None
++            return ast.Call(
++                func=ast.Name(id=rel_map[op_type], ctx=ast.Load()),
++                args=[lhs, rhs],
++                keywords=[ast.keyword(
++                    arg='evaluate',
++                    value=ast.NameConstant(value=False, ctx=ast.Load())
++                )],
++                starargs=None,
++                kwargs=None,
++            )
++        ops = node.ops
++        if not ops:
++            return node
++        if len(ops) == 1:
++            new_node = make_rel(left, ops[0], comparators[0])
++            if new_node is None:
++                return node
++            return new_node
++        relations = []
++        cur_left = left
++        for op, comp in zip(ops, comparators):
++            rel = make_rel(cur_left, op, comp)
++            if rel is None:
++                return node
++            relations.append(rel)
++            cur_left = comp
++        return ast.Call(
++            func=ast.Name(id='And', ctx=ast.Load()),
++            args=relations,
++            keywords=[ast.keyword(
++                arg='evaluate',
++                value=ast.NameConstant(value=False, ctx=ast.Load())
++            )],
++            starargs=None,
++            kwargs=None,
++        )
+     def visit_Call(self, node):
+         new_node = self.generic_visit(node)
+         if isinstance(node.func, ast.Name) and node.func.id in self.functions:

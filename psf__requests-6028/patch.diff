@@ -1,0 +1,30 @@
+diff --git a/requests/utils.py b/requests/utils.py
+index 1c2ae4e0..a8c0dbb5 100644
+--- a/requests/utils.py
++++ b/requests/utils.py
+@@ -804,8 +804,23 @@ def get_environ_proxies(url, no_proxy=None):
+     """
+     if should_bypass_proxies(url, no_proxy=no_proxy):
+         return {}
+-    else:
+-        return getproxies()
++
++    # Start with the system configuration (including, e.g., Windows registry),
++    # then overlay any environment variables so that credentials contained in
++    # the environment are preserved even on Python versions that strip them
++    # from urllib's getproxies() (such as Python 3.8.12+).
++    proxies = getproxies() or {}
++
++    # Prioritize lowercase environment variables over uppercase, mirroring
++    # should_bypass_proxies behaviour.
++    get_proxy = lambda k: os.environ.get(k) or os.environ.get(k.upper())
++
++    for scheme in ("http", "https", "ftp", "all"):
++        env_proxy = get_proxy(scheme + "_proxy")
++        if env_proxy:
++            proxies[scheme] = env_proxy
++
++    return proxies
+ 
+ 
+ def select_proxy(url, proxies):

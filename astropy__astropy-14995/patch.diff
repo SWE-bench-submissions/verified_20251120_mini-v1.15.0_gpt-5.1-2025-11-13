@@ -1,0 +1,56 @@
+diff --git a/astropy/nddata/mixins/ndarithmetic.py b/astropy/nddata/mixins/ndarithmetic.py
+index 4153dfccb2..e9ffe5eed2 100644
+--- a/astropy/nddata/mixins/ndarithmetic.py
++++ b/astropy/nddata/mixins/ndarithmetic.py
+@@ -512,19 +512,28 @@ class NDArithmeticMixin:
+             If neither had a mask ``None`` is returned. Otherwise
+             ``handle_mask`` must create (and copy) the returned mask.
+         """
+-        # If only one mask is present we need not bother about any type checks
+-        if (
+-            self.mask is None and operand is not None and operand.mask is None
+-        ) or handle_mask is None:
++        # If mask handling is disabled entirely, always return no mask.
++        if handle_mask is None:
+             return None
+-        elif self.mask is None and operand is not None:
+-            # Make a copy so there is no reference in the result.
+-            return deepcopy(operand.mask)
+-        elif operand is None:
+-            return deepcopy(self.mask)
+-        else:
+-            # Now lets calculate the resulting mask (operation enforces copy)
+-            return handle_mask(self.mask, operand.mask, **kwds)
++
++        # Determine the masks on both operands (operand can be None for
++        # collapse operations).
++        self_mask = getattr(self, "mask", None)
++        other_mask = getattr(operand, "mask", None) if operand is not None else None
++
++        # If neither operand has a mask, there is nothing to propagate.
++        if self_mask is None and other_mask is None:
++            return None
++
++        # If exactly one mask is present, just copy that mask over.
++        if self_mask is None:
++            return deepcopy(other_mask)
++        if other_mask is None:
++            return deepcopy(self_mask)
++
++        # Both operands have masks: delegate to the handler (e.g. np.logical_or
++        # or np.bitwise_or), which is responsible for creating a new mask.
++        return handle_mask(self_mask, other_mask, **kwds)
+ 
+     def _arithmetic_wcs(self, operation, operand, compare_wcs, **kwds):
+         """
+diff --git a/pyproject.toml b/pyproject.toml
+index 15bb49f22b..dc9c3c5f37 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+ [build-system]
+-requires = ["setuptools",
++requires = ["setuptools==68.0.0",
+             "setuptools_scm>=6.2",
+             "cython==0.29.34",
+             "oldest-supported-numpy",

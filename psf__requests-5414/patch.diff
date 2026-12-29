@@ -1,0 +1,40 @@
+diff --git a/requests/models.py b/requests/models.py
+index e7d292d5..f47055ad 100644
+--- a/requests/models.py
++++ b/requests/models.py
+@@ -394,11 +394,34 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+         if not host:
+             raise InvalidURL("Invalid URL %r: No host supplied" % url)
+ 
++        # Determine if the host is ASCII-only.
++        is_ascii = unicode_is_ascii(host)
++
++        # For ASCII hosts, perform basic label validation to catch obvious
++        # errors (such as empty labels or labels that are too long) early,
++        # instead of relying on deeper layers (e.g. urllib3) to fail later.
++        # This mirrors the kinds of conditions that IDNA enforcement would
++        # reject ("label empty or too long") while still allowing a trailing
++        # root label (e.g. "example.com.").
++        if is_ascii:
++            labels = host.split(u'.')
++            if labels:
++                # All labels except a possible trailing root label must be
++                # non-empty and no longer than 63 characters.
++                for label in labels[:-1]:
++                    if not label or len(label) > 63:
++                        raise InvalidURL('URL has an invalid label.')
++                # Final label may be empty (root label) but, if present,
++                # must also respect the length limit.
++                last = labels[-1]
++                if last and len(last) > 63:
++                    raise InvalidURL('URL has an invalid label.')
++
+         # In general, we want to try IDNA encoding the hostname if the string contains
+         # non-ASCII characters. This allows users to automatically get the correct IDNA
+         # behaviour. For strings containing only ASCII characters, we need to also verify
+         # it doesn't start with a wildcard (*), before allowing the unencoded hostname.
+-        if not unicode_is_ascii(host):
++        if not is_ascii:
+             try:
+                 host = self._get_idna_encoded_host(host)
+             except UnicodeError:

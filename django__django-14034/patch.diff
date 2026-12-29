@@ -1,0 +1,35 @@
+diff --git a/django/forms/fields.py b/django/forms/fields.py
+index 65d6a9ec82..3fe8e206c7 100644
+--- a/django/forms/fields.py
++++ b/django/forms/fields.py
+@@ -1021,14 +1021,23 @@ class MultiValueField(Field):
+         errors = []
+         if self.disabled and not isinstance(value, list):
+             value = self.widget.decompress(value)
+-        if not value or isinstance(value, (list, tuple)):
+-            if not value or not [v for v in value if v not in self.empty_values]:
+-                if self.required:
+-                    raise ValidationError(self.error_messages['required'], code='required')
+-                else:
+-                    return self.compress([])
+-        else:
++        # Normalize completely empty values (None, '', [], etc.) first.
++        if not value:
++            if self.required:
++                raise ValidationError(self.error_messages['required'], code='required')
++            return self.compress([])
++        if not isinstance(value, (list, tuple)):
+             raise ValidationError(self.error_messages['invalid'], code='invalid')
++        # At this point, value is a non-empty list/tuple. If all components are
++        # empty, only short-circuit for optional fields when all subfields are
++        # treated as optional via require_all_fields=True. For
++        # require_all_fields=False, fall through so that required subfields can
++        # raise 'incomplete' errors.
++        if not [v for v in value if v not in self.empty_values]:
++            if self.required:
++                raise ValidationError(self.error_messages['required'], code='required')
++            if self.require_all_fields:
++                return self.compress([])
+         for i, field in enumerate(self.fields):
+             try:
+                 field_value = value[i]

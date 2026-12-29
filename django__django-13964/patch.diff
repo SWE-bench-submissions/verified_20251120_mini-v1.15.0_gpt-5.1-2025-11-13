@@ -1,0 +1,105 @@
+diff --git a/bug_repro_fk_non_auto_pk.py b/bug_repro_fk_non_auto_pk.py
+new file mode 100644
+index 0000000000..c9364f52cd
+--- /dev/null
++++ b/bug_repro_fk_non_auto_pk.py
+@@ -0,0 +1,57 @@
++import django
++from django.conf import settings
++
++if not settings.configured:
++    settings.configure(
++        INSTALLED_APPS=[
++            'django.contrib.contenttypes',
++            'django.contrib.auth',
++            'tests_app',
++        ],
++        DATABASES={'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}},
++        SECRET_KEY='test',
++    )
++
++django.setup()
++
++from django.db import models, transaction, connection
++from django.apps import apps
++
++
++class Product(models.Model):
++    sku = models.CharField(primary_key=True, max_length=50)
++
++    class Meta:
++        app_label = 'tests_app'
++
++
++class Order(models.Model):
++    product = models.ForeignKey(Product, on_delete=models.CASCADE)
++
++    class Meta:
++        app_label = 'tests_app'
++
++
++# Register models with the app registry.
++apps.register_model('tests_app', Product)
++apps.register_model('tests_app', Order)
++
++# Create database tables for the models.
++with connection.schema_editor() as schema:
++    schema.create_model(Product)
++    schema.create_model(Order)
++
++# Reproduce the buggy scenario.
++with transaction.atomic():
++    order = Order()
++    order.product = Product()          # assign unsaved related instance with empty PK
++    order.product.sku = "foo"          # set non-auto PK after assignment
++    order.product.save()
++    order.save()
++
++    # Before the fix, product_id was set to '' and these assertions failed/passed incorrectly.
++    assert not Order.objects.filter(product_id="").exists(), "Order with empty product_id should not exist"
++    assert Order.objects.filter(product_id="foo").exists(), "Order with product_id='foo' should exist"
++    assert Order.objects.filter(product=order.product).exists(), "Order lookup by product instance should succeed"
++
++print("Reproduction script completed successfully; foreign key to non-auto PK is saved correctly.")
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 2428218696..7bbb036b08 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -933,14 +933,29 @@ class Model(metaclass=ModelBase):
+                         "%s() prohibited to prevent data loss due to unsaved "
+                         "related object '%s'." % (operation_name, field.name)
+                     )
+-                elif getattr(self, field.attname) is None:
+-                    # Use pk from related object if it has been saved after
+-                    # an assignment.
+-                    setattr(self, field.attname, obj.pk)
+-                # If the relationship's pk/to_field was changed, clear the
+-                # cached relationship.
+-                if getattr(obj, field.target_field.attname) != getattr(self, field.attname):
+-                    field.delete_cached_value(self)
++                else:
++                    # If the related object has been saved after an assignment,
++                    # keep the foreign key field in sync with the related
++                    # object's target field, but only when the current foreign
++                    # key value is still "empty" (None or the target field's
++                    # default). This covers cases such as assigning an unsaved
++                    # related instance with a non-auto primary key that later
++                    # gets set and saved.
++                    rel_val = getattr(obj, field.target_field.attname)
++                    att_val = getattr(self, field.attname)
++                    try:
++                        default_val = field.target_field.get_default()
++                    except Exception:
++                        default_val = None
++                    if att_val is None or att_val == default_val:
++                        if att_val != rel_val:
++                            setattr(self, field.attname, rel_val)
++                    # If the relationship's pk/to_field was changed away from
++                    # the current foreign key value, clear the cached
++                    # relationship so that subsequent accesses see the correct
++                    # related object.
++                    if rel_val != getattr(self, field.attname):
++                        field.delete_cached_value(self)
+ 
+     def delete(self, using=None, keep_parents=False):
+         using = using or router.db_for_write(self.__class__, instance=self)

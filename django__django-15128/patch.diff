@@ -1,0 +1,197 @@
+diff --git a/bugapp/__init__.py b/bugapp/__init__.py
+new file mode 100644
+index 0000000000..fa024edb66
+--- /dev/null
++++ b/bugapp/__init__.py
+@@ -0,0 +1 @@
++default_app_config = "bugapp.apps.BugAppConfig"
+diff --git a/bugapp/apps.py b/bugapp/apps.py
+new file mode 100644
+index 0000000000..e6e711ee30
+--- /dev/null
++++ b/bugapp/apps.py
+@@ -0,0 +1,6 @@
++from django.apps import AppConfig
++
++
++class BugAppConfig(AppConfig):
++    name = "bugapp"
++    label = "bugapp"
+diff --git a/bugapp/models.py b/bugapp/models.py
+new file mode 100644
+index 0000000000..669406e7fc
+--- /dev/null
++++ b/bugapp/models.py
+@@ -0,0 +1,31 @@
++from django.db import models
++
++
++class Baz(models.Model):
++    class Meta:
++        app_label = "bugapp"
++
++
++class Qux(models.Model):
++    bazes = models.ManyToManyField("bugapp.Baz", related_name="quxes")
++
++    class Meta:
++        app_label = "bugapp"
++
++
++class Foo(models.Model):
++    qux = models.ForeignKey("bugapp.Qux", on_delete=models.CASCADE, related_name="foos")
++
++    class Meta:
++        app_label = "bugapp"
++
++
++class Bar(models.Model):
++    foo = models.ForeignKey("bugapp.Foo", on_delete=models.CASCADE, related_name="bars")
++    another_foo = models.ForeignKey(
++        "bugapp.Foo", on_delete=models.CASCADE, related_name="other_bars"
++    )
++    baz = models.ForeignKey("bugapp.Baz", on_delete=models.CASCADE, related_name="bars")
++
++    class Meta:
++        app_label = "bugapp"
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index aaf35ee37c..3656efe6d9 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -846,33 +846,45 @@ class Query(BaseExpression):
+         relabelling any references to them in select columns and the where
+         clause.
+         """
+-        assert set(change_map).isdisjoint(change_map.values())
++        if not change_map:
++            return
+ 
+         # 1. Update references in "select" (normal columns plus aliases),
+         # "group by" and "where".
+         self.where.relabel_aliases(change_map)
+         if isinstance(self.group_by, tuple):
+-            self.group_by = tuple([col.relabeled_clone(change_map) for col in self.group_by])
+-        self.select = tuple([col.relabeled_clone(change_map) for col in self.select])
++            self.group_by = tuple(
++                [col.relabeled_clone(change_map) for col in self.group_by]
++            )
++        self.select = tuple(
++            [col.relabeled_clone(change_map) for col in self.select]
++        )
+         self.annotations = self.annotations and {
+-            key: col.relabeled_clone(change_map) for key, col in self.annotations.items()
++            key: col.relabeled_clone(change_map)
++            for key, col in self.annotations.items()
+         }
+ 
+         # 2. Rename the alias in the internal table/alias datastructures.
+-        for old_alias, new_alias in change_map.items():
+-            if old_alias not in self.alias_map:
+-                continue
+-            alias_data = self.alias_map[old_alias].relabeled_clone(change_map)
+-            self.alias_map[new_alias] = alias_data
+-            self.alias_refcount[new_alias] = self.alias_refcount[old_alias]
+-            del self.alias_refcount[old_alias]
+-            del self.alias_map[old_alias]
+-
+-            table_aliases = self.table_map[alias_data.table_name]
+-            for pos, alias in enumerate(table_aliases):
+-                if alias == old_alias:
+-                    table_aliases[pos] = new_alias
+-                    break
++        if self.alias_map:
++            old_alias_map = self.alias_map
++            old_refcounts = self.alias_refcount
++            new_alias_map = {}
++            new_refcounts = {}
++            for old_alias, alias_data in old_alias_map.items():
++                new_alias = change_map.get(old_alias, old_alias)
++                alias_data = alias_data.relabeled_clone(change_map)
++                new_alias_map[new_alias] = alias_data
++                new_refcounts[new_alias] = old_refcounts[old_alias]
++            self.alias_map = new_alias_map
++            self.alias_refcount = new_refcounts
++
++            # Rebuild table_map based on the new alias map, preserving the
++            # original alias order per table.
++            new_table_map = {}
++            for alias, alias_data in self.alias_map.items():
++                new_table_map.setdefault(alias_data.table_name, []).append(alias)
++            self.table_map = new_table_map
++
+         self.external_aliases = {
+             # Table is aliased or it's being changed and thus is aliased.
+             change_map.get(alias, alias): (aliased or alias in change_map)
+diff --git a/scripts/repro_change_aliases_bug.py b/scripts/repro_change_aliases_bug.py
+new file mode 100644
+index 0000000000..5d87a0465c
+--- /dev/null
++++ b/scripts/repro_change_aliases_bug.py
+@@ -0,0 +1,67 @@
++import django
++from django.conf import settings
++
++if not settings.configured:
++    settings.configure(
++        INSTALLED_APPS=[
++            "django.contrib.contenttypes",
++            "bugapp",
++        ],
++        DATABASES={
++            "default": {
++                "ENGINE": "django.db.backends.sqlite3",
++                "NAME": ":memory:",
++            }
++        },
++        SECRET_KEY="test",
++        USE_TZ=True,
++    )
++
++django.setup()
++
++from django.db import connection
++from django.db.models import Q
++from bugapp.models import Foo, Bar, Baz, Qux
++
++# Create database schema without migrations.
++with connection.schema_editor() as schema:
++    for model in (Baz, Qux, Foo, Bar):
++        try:
++            schema.create_model(model)
++        except Exception:
++            # Tables may already exist if script is re-run; ignore.
++            pass
++
++# Populate minimal data.
++qux = Qux.objects.create()
++baz1 = Baz.objects.create()
++baz2 = Baz.objects.create()
++qux.bazes.add(baz1, baz2)
++
++foo1 = Foo.objects.create(qux=qux)
++foo2 = Foo.objects.create(qux=qux)
++
++Bar.objects.create(foo=foo1, another_foo=foo2, baz=baz1)
++Bar.objects.create(foo=foo2, another_foo=foo1, baz=baz2)
++
++qs1 = qux.foos.all()
++qs2 = Foo.objects.filter(
++    Q(bars__baz__in=qux.bazes.all()) | Q(other_bars__baz__in=qux.bazes.all())
++)
++
++print("qs1 SQL:", qs1.query)
++print("qs2 SQL:", qs2.query)
++
++print("Evaluating qs2 | qs1 ...")
++try:
++    _ = list(qs2 | qs1)
++    print("qs2 | qs1 succeeded.")
++except AssertionError as e:
++    print("qs2 | qs1 raised AssertionError:", e)
++
++print("Evaluating qs1 | qs2 ...")
++try:
++    _ = list(qs1 | qs2)
++    print("qs1 | qs2 succeeded.")
++except AssertionError as e:
++    print("qs1 | qs2 raised AssertionError:", e)

@@ -1,0 +1,28 @@
+diff --git a/django/db/migrations/autodetector.py b/django/db/migrations/autodetector.py
+index 30616c0172..92447b88fd 100644
+--- a/django/db/migrations/autodetector.py
++++ b/django/db/migrations/autodetector.py
+@@ -563,6 +563,23 @@ class MigrationAutodetector:
+                 if isinstance(base, str) and "." in base:
+                     base_app_label, base_name = base.split(".", 1)
+                     dependencies.append((base_app_label, base_name, None, True))
++                    # If a field is moved from a base model to this new subclass
++                    # in the same step, ensure the subclass is created only after
++                    # the field has been removed from the base (#21890 analogue).
++                    try:
++                        old_base_state = self.from_state.models[base_app_label, base_name]
++                        new_base_state = self.to_state.models[base_app_label, base_name]
++                    except KeyError:
++                        # Base didn't exist before or doesn't exist after; nothing to do.
++                        continue
++                    old_base_fields = set(old_base_state.fields)
++                    new_base_fields = set(new_base_state.fields)
++                    removed_from_base = old_base_fields - new_base_fields
++                    # Fields that were removed from the base and added as local
++                    # fields on the new subclass.
++                    moved_fields = removed_from_base & set(model_state.fields)
++                    for moved_field_name in sorted(moved_fields):
++                        dependencies.append((base_app_label, base_name, moved_field_name, False))
+             # Depend on the other end of the primary key if it's a relation
+             if primary_key_rel:
+                 dependencies.append((

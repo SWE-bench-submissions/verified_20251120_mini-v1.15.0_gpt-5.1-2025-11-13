@@ -1,0 +1,123 @@
+diff --git a/lib/matplotlib/backends/backend_agg.py b/lib/matplotlib/backends/backend_agg.py
+index 7d038a998f..a5bc8aae97 100644
+--- a/lib/matplotlib/backends/backend_agg.py
++++ b/lib/matplotlib/backends/backend_agg.py
+@@ -205,8 +205,8 @@ class RendererAgg(RendererBase):
+         # We pass '0' for angle here, since it will be rotated (in raster
+         # space) in the following call to draw_text_image).
+         font.set_text(s, 0, flags=get_hinting_flag())
+-        font.draw_glyphs_to_bitmap(
+-            antialiased=mpl.rcParams['text.antialiased'])
++        antialiased = bool(gc.get_antialiased())
++        font.draw_glyphs_to_bitmap(antialiased=antialiased)
+         d = font.get_descent() / 64.0
+         # The descent needs to be adjusted for the angle.
+         xo, yo = font.get_bitmap_offset()
+diff --git a/lib/matplotlib/backends/backend_cairo.py b/lib/matplotlib/backends/backend_cairo.py
+index 9ccadcdf1c..09de62271d 100644
+--- a/lib/matplotlib/backends/backend_cairo.py
++++ b/lib/matplotlib/backends/backend_cairo.py
+@@ -204,8 +204,9 @@ class RendererCairo(RendererBase):
+             ctx.select_font_face(*_cairo_font_args_from_font_prop(prop))
+             ctx.set_font_size(self.points_to_pixels(prop.get_size_in_points()))
+             opts = cairo.FontOptions()
++            aa = bool(gc.get_antialiased())
+             opts.set_antialias(
+-                cairo.ANTIALIAS_DEFAULT if mpl.rcParams["text.antialiased"]
++                cairo.ANTIALIAS_DEFAULT if aa
+                 else cairo.ANTIALIAS_NONE)
+             ctx.set_font_options(opts)
+             if angle:
+diff --git a/lib/matplotlib/text.py b/lib/matplotlib/text.py
+index 4591316cf9..2a572cc2f1 100644
+--- a/lib/matplotlib/text.py
++++ b/lib/matplotlib/text.py
+@@ -80,6 +80,7 @@ def _get_text_metrics_with_cache_impl(
+ @_docstring.interpd
+ @_api.define_aliases({
+     "color": ["c"],
++    "antialiased": ["aa"],
+     "fontfamily": ["family"],
+     "fontproperties": ["font", "font_properties"],
+     "horizontalalignment": ["ha"],
+@@ -104,6 +105,7 @@ class Text(Artist):
+     def __init__(self,
+                  x=0, y=0, text='', *,
+                  color=None,           # defaults to rc params
++                 antialiased=None,
+                  verticalalignment='baseline',
+                  horizontalalignment='left',
+                  multialignment=None,
+@@ -138,6 +140,7 @@ class Text(Artist):
+         self._reset_visual_defaults(
+             text=text,
+             color=color,
++            antialiased=antialiased,
+             fontproperties=fontproperties,
+             usetex=usetex,
+             parse_math=parse_math,
+@@ -156,6 +159,7 @@ class Text(Artist):
+         self,
+         text='',
+         color=None,
++        antialiased=None,
+         fontproperties=None,
+         usetex=None,
+         parse_math=None,
+@@ -171,6 +175,7 @@ class Text(Artist):
+         self.set_text(text)
+         self.set_color(
+             color if color is not None else mpl.rcParams["text.color"])
++        self.set_antialiased(antialiased)
+         self.set_fontproperties(fontproperties)
+         self.set_usetex(usetex)
+         self.set_parse_math(parse_math if parse_math is not None else
+@@ -322,6 +327,7 @@ class Text(Artist):
+         self._transform_rotates_text = other._transform_rotates_text
+         self._picker = other._picker
+         self._linespacing = other._linespacing
++        self._antialiased = other._antialiased
+         self.stale = True
+ 
+     def _get_layout(self, renderer):
+@@ -737,6 +743,7 @@ class Text(Artist):
+             gc.set_foreground(self.get_color())
+             gc.set_alpha(self.get_alpha())
+             gc.set_url(self._url)
++            gc.set_antialiased(self._antialiased)
+             self._set_gc_clip(gc)
+ 
+             angle = self.get_rotation()
+@@ -774,6 +781,10 @@ class Text(Artist):
+         """Return the color of the text."""
+         return self._color
+ 
++    def get_antialiased(self):
++        """Return whether antialiasing is used for drawing."""
++        return self._antialiased
++
+     def get_fontproperties(self):
+         """Return the `.font_manager.FontProperties`."""
+         return self._fontproperties
+@@ -962,6 +973,21 @@ class Text(Artist):
+         self._color = color
+         self.stale = True
+ 
++    def set_antialiased(self, aa):
++        """
++        Set whether to use antialiased rendering.
++
++        Parameters
++        ----------
++        aa : bool or None
++        """
++        if aa is None:
++            aa = mpl.rcParams['text.antialiased']
++        # Only mark stale if the value actually changes.
++        if getattr(self, "_antialiased", None) != aa:
++            self.stale = True
++        self._antialiased = aa
++
+     def set_horizontalalignment(self, align):
+         """
+         Set the horizontal alignment relative to the anchor point.

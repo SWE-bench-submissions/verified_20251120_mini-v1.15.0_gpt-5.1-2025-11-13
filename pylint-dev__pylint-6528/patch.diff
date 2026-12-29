@@ -1,0 +1,98 @@
+diff --git a/pr_repro/.a/foo.py b/pr_repro/.a/foo.py
+new file mode 100644
+index 000000000..b199df542
+--- /dev/null
++++ b/pr_repro/.a/foo.py
+@@ -0,0 +1 @@
++import re
+diff --git a/pr_repro/bar.py b/pr_repro/bar.py
+new file mode 100644
+index 000000000..b199df542
+--- /dev/null
++++ b/pr_repro/bar.py
+@@ -0,0 +1 @@
++import re
+diff --git a/pylint/lint/pylinter.py b/pylint/lint/pylinter.py
+index 53345a6b1..691126a83 100644
+--- a/pylint/lint/pylinter.py
++++ b/pylint/lint/pylinter.py
+@@ -564,30 +564,63 @@ class PyLinter(
+             if not msg.may_be_emitted():
+                 self._msgs_state[msg.msgid] = False
+ 
+-    @staticmethod
+-    def _discover_files(files_or_modules: Sequence[str]) -> Iterator[str]:
++    def _discover_files(self, files_or_modules: Sequence[str]) -> Iterator[str]:
+         """Discover python modules and packages in sub-directory.
+ 
+         Returns iterator of paths to discovered modules and packages.
+         """
++
++        ignore_list = set(self.config.ignore or [])
++        ignore_list_re = self.config.ignore_patterns or []
++        ignore_list_paths_re = self.config.ignore_paths or []
++
++        def _is_ignored(path: str) -> bool:
++            basename = os.path.basename(path)
++            if basename in ignore_list:
++                return True
++            if any(p.match(basename) for p in ignore_list_re):
++                return True
++            if any(p.match(path) for p in ignore_list_paths_re):
++                return True
++            return False
++
+         for something in files_or_modules:
++            if _is_ignored(something):
++                continue
+             if os.path.isdir(something) and not os.path.isfile(
+                 os.path.join(something, "__init__.py")
+             ):
+                 skip_subtrees: list[str] = []
+-                for root, _, files in os.walk(something):
++                for root, dirnames, files in os.walk(something):
+                     if any(root.startswith(s) for s in skip_subtrees):
+                         # Skip subtree of already discovered package.
+                         continue
++
++                    # If this directory itself is ignored, prune its subtree and
++                    # do not yield anything from it.
++                    if _is_ignored(root):
++                        dirnames[:] = []
++                        continue
++
++                    # Prune ignored child directories from traversal so that
++                    # their subtrees are never visited.
++                    dirnames[:] = [
++                        d
++                        for d in dirnames
++                        if not _is_ignored(os.path.join(root, d))
++                    ]
++
+                     if "__init__.py" in files:
+                         skip_subtrees.append(root)
+                         yield root
+                     else:
+-                        yield from (
+-                            os.path.join(root, file)
+-                            for file in files
+-                            if file.endswith(".py")
+-                        )
++                        for file in files:
++                            if not file.endswith(".py"):
++                                continue
++                            filepath = os.path.join(root, file)
++                            if _is_ignored(filepath):
++                                continue
++                            yield filepath
+             else:
+                 yield something
+ 
+@@ -706,7 +739,6 @@ class PyLinter(
+         for msgid, line, args in spurious_messages:
+             self.add_message(msgid, line, None, args)
+ 
+-    @staticmethod
+     def _get_file_descr_from_stdin(filepath: str) -> FileItem:
+         """Return file description (tuple of module name, file path, base name) from given file path.
+ 

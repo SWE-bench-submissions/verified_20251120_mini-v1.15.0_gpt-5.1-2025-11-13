@@ -1,0 +1,50 @@
+diff --git a/lib/matplotlib/__init__.py b/lib/matplotlib/__init__.py
+index c268a56724..bfddfefd49 100644
+--- a/lib/matplotlib/__init__.py
++++ b/lib/matplotlib/__init__.py
+@@ -1171,12 +1171,37 @@ def get_backend():
+     """
+     Return the name of the current backend.
+ 
++    This function avoids triggering backend resolution (and the associated
++    closing of existing figures) when a backend has already been selected.
++
+     See Also
+     --------
+     matplotlib.use
+     """
+-    return rcParams['backend']
++    # Prefer the value in rcParams if it is already resolved to a concrete
++    # backend name.
++    backend = rcParams._get_backend_or_none()
++    if backend is not None:
++        return backend
++
++    # If rcParams reports the auto-backend sentinel, a backend may nevertheless
++    # have been selected already (for example via pyplot.figure() inside an
++    # rc_context).  In that case, pyplot stores the selected backend on the
++    # matplotlib.backends module; use that value instead of re-resolving, which
++    # would close existing figures.
++    try:
++        from . import backends as _backends_mod
++    except ImportError:  # pragma: no cover - extremely unlikely in normal use.
++        pass
++    else:
++        backend = getattr(_backends_mod, "backend", None)
++        if backend is not None:
++            return backend
+ 
++    # Fall back to the original behaviour, which may trigger backend
++    # resolution (and thus figure closing) if the auto-backend sentinel is
++    # still present.
++    return rcParams["backend"]
+ 
+ def interactive(b):
+     """
+@@ -1456,4 +1481,4 @@ _log.debug('platform is %s', sys.platform)
+ # workaround: we must defer colormaps import to after loading rcParams, because
+ # colormap creation depends on rcParams
+ from matplotlib.cm import _colormaps as colormaps
+-from matplotlib.colors import _color_sequences as color_sequences
++from matplotlib.colors import _color_sequences as color_sequences
+\ No newline at end of file

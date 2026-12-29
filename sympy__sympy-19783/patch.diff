@@ -1,0 +1,58 @@
+diff --git a/sympy/physics/quantum/dagger.py b/sympy/physics/quantum/dagger.py
+index 17da3cfd2c..6b8c2959f7 100644
+--- a/sympy/physics/quantum/dagger.py
++++ b/sympy/physics/quantum/dagger.py
+@@ -85,5 +85,27 @@ def __new__(cls, arg):
+             return obj
+         return Expr.__new__(cls, arg)
+ 
++    def __mul__(self, other):
++        """
++        Ensure that Dagger(Operator) respects the quantum identity operator.
++
++        In the quantum module, ``Dagger(Operator)`` is represented by an
++        instance of this ``Dagger`` class rather than by a dedicated
++        ``Operator`` subclass. To make expressions like ``Dagger(A)*I``
++        simplify to ``Dagger(A)``, we treat the ``IdentityOperator`` as a
++        right-multiplicative identity here.
++        """
++        try:
++            # Local import to avoid circular imports at module load time.
++            from sympy.physics.quantum.operator import IdentityOperator
++        except ImportError:  # pragma: no cover
++            IdentityOperator = None
++
++        if IdentityOperator is not None and isinstance(other, IdentityOperator):
++            return self
++
++        from sympy.core import Expr
++        return Expr.__mul__(self, other)
++
+ adjoint.__name__ = "Dagger"
+ adjoint._sympyrepr = lambda a, b: "Dagger(%s)" % b._print(a.args[0])
+diff --git a/sympy/physics/quantum/operator.py b/sympy/physics/quantum/operator.py
+index 306bfee64f..1c1baecfcc 100644
+--- a/sympy/physics/quantum/operator.py
++++ b/sympy/physics/quantum/operator.py
+@@ -306,10 +306,21 @@ def _print_contents_latex(self, printer, *args):
+         return r'{\mathcal{I}}'
+ 
+     def __mul__(self, other):
++        from sympy.physics.quantum.dagger import Dagger
+ 
++        # IdentityOperator acts as a multiplicative identity on quantum
++        # operators. This needs to work not only for plain Operator
++        # instances, but also for their Hermitian adjoints, which are
++        # represented by Dagger(Operator) rather than by a dedicated
++        # Operator subclass.
+         if isinstance(other, Operator):
+             return other
+ 
++        # Treat Dagger(Operator) as an operator for the purpose of the
++        # identity action.
++        if isinstance(other, Dagger) and other.args and isinstance(other.args[0], Operator):
++            return other
++
+         return Mul(self, other)
+ 
+     def _represent_default_basis(self, **options):

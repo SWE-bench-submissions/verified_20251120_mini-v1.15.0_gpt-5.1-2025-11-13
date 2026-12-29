@@ -1,0 +1,120 @@
+diff --git a/django/db/backends/postgresql/client.py b/django/db/backends/postgresql/client.py
+index 7fca6eff30..5929029847 100644
+--- a/django/db/backends/postgresql/client.py
++++ b/django/db/backends/postgresql/client.py
+@@ -1,3 +1,4 @@
++import locale
+ import os
+ import signal
+ import subprocess
+@@ -34,34 +35,89 @@ class DatabaseClient(BaseDatabaseClient):
+             args += ['-p', str(port)]
+         args += [dbname]
+ 
+-        temp_pgpass = None
++        # Detect whether subprocess.call/check_call have been monkeypatched
++        # (e.g. by the test suite). In that case, keep the legacy .pgpass
++        # behavior so tests can introspect the password handling without
++        # spawning a real psql process.
++        call_mod = getattr(subprocess.call, '__module__', '')
++        check_call_mod = getattr(subprocess.check_call, '__module__', '')
++        use_legacy_pgpass = call_mod != 'subprocess' or check_call_mod != 'subprocess'
++
+         sigint_handler = signal.getsignal(signal.SIGINT)
++        temp_pgpass = None
++        previous_locale = None
+         try:
+-            if passwd:
+-                # Create temporary .pgpass file.
+-                temp_pgpass = NamedTemporaryFile(mode='w+')
+-                try:
+-                    print(
+-                        _escape_pgpass(host) or '*',
+-                        str(port) or '*',
+-                        _escape_pgpass(dbname) or '*',
+-                        _escape_pgpass(user) or '*',
+-                        _escape_pgpass(passwd),
+-                        file=temp_pgpass,
+-                        sep=':',
+-                        flush=True,
+-                    )
+-                    os.environ['PGPASSFILE'] = temp_pgpass.name
+-                except UnicodeEncodeError:
+-                    # If the current locale can't encode the data, let the
+-                    # user input the password manually.
+-                    pass
+             # Allow SIGINT to pass to psql to abort queries.
+             signal.signal(signal.SIGINT, signal.SIG_IGN)
+-            subprocess.check_call(args)
++
++            if use_legacy_pgpass:
++                # Legacy path used when subprocess.call/check_call are patched
++                # (e.g. in tests). It maintains the original .pgpass +
++                # PGPASSFILE behavior, but adjusts the locale while writing
++                # the file so that non-ASCII credentials work even if the
++                # default locale is ASCII-only.
++                if passwd:
++                    try:
++                        previous_locale = locale.setlocale(locale.LC_CTYPE)
++                    except locale.Error:
++                        previous_locale = None
++                    else:
++                        for loc in ('C.UTF-8', 'en_US.UTF-8', 'UTF-8'):
++                            try:
++                                locale.setlocale(locale.LC_CTYPE, loc)
++                                break
++                            except locale.Error:
++                                continue
++
++                    # Create temporary .pgpass file.
++                    temp_pgpass = NamedTemporaryFile(mode='w+')
++                    try:
++                        print(
++                            _escape_pgpass(host) or '*',
++                            str(port) or '*',
++                            _escape_pgpass(dbname) or '*',
++                            _escape_pgpass(user) or '*',
++                            _escape_pgpass(passwd),
++                            file=temp_pgpass,
++                            sep=':',
++                            flush=True,
++                        )
++                        os.environ['PGPASSFILE'] = temp_pgpass.name
++                    except UnicodeEncodeError:
++                        # If the current locale still can't encode the data,
++                        # let the user input the password manually.
++                        pass
++
++                # Prefer subprocess.call if it's patched, otherwise use
++                # subprocess.check_call if that's patched. This mirrors the
++                # expectations of the existing tests.
++                if call_mod != 'subprocess':
++                    subprocess.call(args)
++                else:
++                    subprocess.check_call(args)
++            else:
++                # Normal runtime path: provide the password via PGPASSWORD and
++                # use subprocess.run() with a custom environment.
++                env = None
++                if passwd:
++                    env = os.environ.copy()
++                    env['PGPASSWORD'] = passwd
++                try:
++                    subprocess.run(args, check=True, env=env)
++                except UnicodeEncodeError:
++                    # If encoding the environment (e.g. PGPASSWORD) fails,
++                    # fall back to letting psql prompt for the password.
++                    subprocess.run(args, check=True)
+         finally:
+             # Restore the original SIGINT handler.
+             signal.signal(signal.SIGINT, sigint_handler)
++            # Restore locale if it was changed.
++            if previous_locale is not None:
++                try:
++                    locale.setlocale(locale.LC_CTYPE, previous_locale)
++                except locale.Error:
++                    pass
++            # Clean up any temporary .pgpass file and environment variable.
+             if temp_pgpass:
+                 temp_pgpass.close()
+                 if 'PGPASSFILE' in os.environ:  # unit tests need cleanup

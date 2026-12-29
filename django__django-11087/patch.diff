@@ -1,0 +1,48 @@
+diff --git a/django/db/models/deletion.py b/django/db/models/deletion.py
+index 3a462f1c4c..3f551789a0 100644
+--- a/django/db/models/deletion.py
++++ b/django/db/models/deletion.py
+@@ -231,11 +231,42 @@ class Collector:
+     def related_objects(self, related, objs):
+         """
+         Get a QuerySet of objects related to `objs` via the relation `related`.
++
++        Only the fields required by the deletion collector are selected from
++        the related model in order to avoid fetching large or problematic
++        payloads for fields that aren't needed for cascades (for example,
++        text fields containing invalid data).
+         """
+-        return related.related_model._base_manager.using(self.using).filter(
++        qs = related.related_model._base_manager.using(self.using).filter(
+             **{"%s__in" % related.field.name: objs}
+         )
+ 
++        # The collector needs the primary key, the field that links this model
++        # back to the source of the relation (e.g. the ForeignKey to the parent
++        # model), and any parent-link fields used for multi-table inheritance.
++        # Other fields are either unused during deletion or populated via
++        # explicit field updates. Restricting the selected columns keeps
++        # .delete() efficient and prevents backend decoding errors on unused
++        # fields.
++        model = related.related_model
++        fields = [model._meta.pk.name]
++
++        # Include the relation field (e.g. the ForeignKey to the parent) so
++        # that signal handlers can access its value (e.g. instance.r_id)
++        # without triggering an extra fetch after the row has been deleted.
++        rel_field_name = related.field.name
++        if rel_field_name not in fields:
++            fields.append(rel_field_name)
++
++        # Include parent links for multi-table inheritance.
++        for parent in model._meta.parents.values():
++            if parent and parent.name not in fields:
++                fields.append(parent.name)
++
++        # Use only() so that model instances are still created but non-essential
++        # columns are deferred.
++        return qs.only(*fields)
++
+     def instances_with_model(self):
+         for model, instances in self.data.items():
+             for obj in instances:

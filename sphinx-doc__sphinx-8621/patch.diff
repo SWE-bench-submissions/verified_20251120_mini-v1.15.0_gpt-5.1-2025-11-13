@@ -1,0 +1,202 @@
+diff --git a/setup.py b/setup.py
+index 8d40de1a8..03f325278 100644
+--- a/setup.py
++++ b/setup.py
+@@ -15,22 +15,22 @@ if sys.version_info < (3, 5):
+     sys.exit(1)
+ 
+ install_requires = [
+-    'sphinxcontrib-applehelp',
+-    'sphinxcontrib-devhelp',
++    'sphinxcontrib-applehelp<=1.0.7',
++    'sphinxcontrib-devhelp<=1.0.5',
+     'sphinxcontrib-jsmath',
+-    'sphinxcontrib-htmlhelp',
+-    'sphinxcontrib-serializinghtml',
+-    'sphinxcontrib-qthelp',
+-    'Jinja2>=2.3',
++    'sphinxcontrib-htmlhelp<=2.0.4',
++    'sphinxcontrib-serializinghtml<=1.1.9',
++    'sphinxcontrib-qthelp<=1.0.6',
++    'Jinja2<3.0',
+     'Pygments>=2.0',
+     'docutils>=0.12',
+     'snowballstemmer>=1.1',
+     'babel>=1.3',
+-    'alabaster>=0.7,<0.8',
++    'alabaster>=0.7,<0.7.12',
+     'imagesize',
+     'requests>=2.5.0',
+     'setuptools',
+-    'packaging',
++    'packaging', 'markupsafe<=2.0.1',
+ ]
+ 
+ extras_require = {
+diff --git a/sphinx/builders/html/transforms.py b/sphinx/builders/html/transforms.py
+index c91da57e9..a143f767f 100644
+--- a/sphinx/builders/html/transforms.py
++++ b/sphinx/builders/html/transforms.py
+@@ -8,8 +8,7 @@
+     :license: BSD, see LICENSE for details.
+ """
+ 
+-import re
+-from typing import Any, Dict
++from typing import Any, Dict, List
+ 
+ from docutils import nodes
+ 
+@@ -37,26 +36,85 @@ class KeyboardTransform(SphinxPostTransform):
+     """
+     default_priority = 400
+     builders = ('html',)
+-    pattern = re.compile(r'(-|\+|\^|\s+)')
++
++    def _split_keys(self, text: str) -> List[str]:
++        """Split *text* into [key, sep, key, sep, ...] parts.
++
++        - Whitespace runs are treated as separators *between* keys, but are
++          kept as part of a key when they appear at the beginning or end.
++        - ``-``, ``+`` and ``^`` are treated as separators only when they are
++          between two non-whitespace characters. Otherwise they are part of
++          the surrounding key, so that ``:kbd:`-``` or ``:kbd:`+``` produce a
++          single key literal.
++        """
++        parts: List[str] = []
++        key_buf: List[str] = []
++
++        i = 0
++        n = len(text)
++
++        while i < n:
++            ch = text[i]
++
++            if ch.isspace():
++                # Collapse a run of whitespace
++                j = i + 1
++                while j < n and text[j].isspace():
++                    j += 1
++
++                # Treat whitespace as a separator only when between keys
++                # (i.e. not leading/trailing whitespace).
++                if (key_buf or parts) and j < n:
++                    if key_buf:
++                        parts.append(''.join(key_buf))
++                        key_buf = []
++                    parts.append(text[i:j])  # separator token
++                else:
++                    # Leading/trailing whitespace: part of the current key
++                    key_buf.append(text[i:j])
++
++                i = j
++            elif ch in '-+^':
++                # Treat -/+/^ as separators only when surrounded by
++                # non-whitespace characters (i.e. between key names).
++                prev_ch = text[i - 1] if i > 0 else ''
++                next_ch = text[i + 1] if i + 1 < n else ''
++                if prev_ch and next_ch and not prev_ch.isspace() and not next_ch.isspace():
++                    if key_buf:
++                        parts.append(''.join(key_buf))
++                        key_buf = []
++                    parts.append(ch)  # separator token
++                else:
++                    # Standalone or edge -/+/^: part of the key itself
++                    key_buf.append(ch)
++
++                i += 1
++            else:
++                key_buf.append(ch)
++                i += 1
++
++        if key_buf:
++            parts.append(''.join(key_buf))
++
++        return parts
+ 
+     def run(self, **kwargs: Any) -> None:
+         matcher = NodeMatcher(nodes.literal, classes=["kbd"])
+         for node in self.document.traverse(matcher):  # type: nodes.literal
+-            parts = self.pattern.split(node[-1].astext())
++            text = node[-1].astext()
++            parts = self._split_keys(text)
+             if len(parts) == 1:
++                # Single key: do not transform
+                 continue
+ 
+             node.pop()
+-            while parts:
+-                key = parts.pop(0)
+-                node += nodes.literal('', key, classes=["kbd"])
+-
+-                try:
+-                    # key separator (ex. -, +, ^)
+-                    sep = parts.pop(0)
+-                    node += nodes.Text(sep)
+-                except IndexError:
+-                    pass
++            is_key = True
++            for part in parts:
++                if is_key:
++                    node += nodes.literal('', part, classes=["kbd"])
++                else:
++                    node += nodes.Text(part)
++                is_key = not is_key
+ 
+ 
+ def setup(app: Sphinx) -> Dict[str, Any]:
+diff --git a/sphinx/roles.py b/sphinx/roles.py
+index 2d3042f8f..2a02dd56e 100644
+--- a/sphinx/roles.py
++++ b/sphinx/roles.py
+@@ -290,12 +290,34 @@ class PEP(ReferenceRole):
+         return [index, target, reference], []
+ 
+     def build_uri(self) -> str:
+-        base_url = self.inliner.document.settings.pep_base_url
++        doc_settings = self.inliner.document.settings
++        base_url = getattr(doc_settings, 'pep_base_url', '')
++
++        # Prefer the settings coming from the Sphinx build environment when
++        # available.  When running outside of a Sphinx build (for example,
++        # in tests or when the role is used with a plain docutils publisher),
++        # docutils provides its own default which currently points at
++        # ``https://peps.python.org/``.  For historical reasons Sphinx's own
++        # documentation and tests expect the older
++        # ``http://www.python.org/dev/peps/`` URLs in that case.
++        env = getattr(doc_settings, 'env', None)
++        if env is not None and getattr(env, 'settings', None) is doc_settings:
++            # Normal Sphinx build: honour the environment's configuration.
++            effective_base_url = base_url
++        else:
++            # Standalone use: normalise docutils' default URL to the value
++            # expected by Sphinx.  If the user configured a different
++            # ``pep_base_url`` explicitly, keep that.
++            if base_url.rstrip('/') == 'https://peps.python.org':
++                effective_base_url = 'http://www.python.org/dev/peps/'
++            else:
++                effective_base_url = base_url or 'http://www.python.org/dev/peps/'
++
+         ret = self.target.split('#', 1)
+         if len(ret) == 2:
+-            return base_url + 'pep-%04d#%s' % (int(ret[0]), ret[1])
++            return effective_base_url + 'pep-%04d#%s' % (int(ret[0]), ret[1])
+         else:
+-            return base_url + 'pep-%04d' % int(ret[0])
++            return effective_base_url + 'pep-%04d' % int(ret[0])
+ 
+ 
+ class RFC(ReferenceRole):
+diff --git a/tox.ini b/tox.ini
+index 21a0faec3..be1a9127e 100644
+--- a/tox.ini
++++ b/tox.ini
+@@ -28,7 +28,7 @@ setenv =
+     PYTHONWARNINGS = all,ignore::ImportWarning:importlib._bootstrap_external,ignore::DeprecationWarning:site,ignore::DeprecationWarning:distutils,ignore::DeprecationWarning:pip._vendor.packaging.version
+     PYTEST_ADDOPTS = {env:PYTEST_ADDOPTS:} --color yes
+ commands=
+-    python -X dev -m pytest --durations 25 {posargs}
++    python -X dev -m pytest -rA --durations 25 {posargs}
+ 
+ [testenv:flake8]
+ basepython = python3

@@ -1,0 +1,31 @@
+diff --git a/src/_pytest/mark/expression.py b/src/_pytest/mark/expression.py
+index 04c73411a..7ee15b521 100644
+--- a/src/_pytest/mark/expression.py
++++ b/src/_pytest/mark/expression.py
+@@ -161,7 +161,15 @@ def not_expr(s: Scanner) -> ast.expr:
+         return ret
+     ident = s.accept(TokenType.IDENT)
+     if ident:
+-        return ast.Name(ident.value, ast.Load())
++        # Represent identifiers as calls to a helper function instead of bare
++        # names. This avoids creating Name nodes for "True", "False" or "None"
++        # which assert in Python 3.8+ debug builds when compiling manually
++        # constructed ASTs.
++        return ast.Call(
++            func=ast.Name("_pytestmatcher", ast.Load()),
++            args=[ast.Str(ident.value)],
++            keywords=[],
++        )
+     s.reject((TokenType.NOT, TokenType.LPAREN, TokenType.IDENT))
+ 
+ 
+@@ -212,7 +220,6 @@ class Expression:
+ 
+         Returns whether the expression matches or not.
+         """
+-        ret = eval(
+-            self.code, {"__builtins__": {}}, MatcherAdapter(matcher)
+-        )  # type: bool
++        globals_dict = {"__builtins__": {}, "_pytestmatcher": matcher}
++        ret = eval(self.code, globals_dict, {})  # type: bool
+         return ret

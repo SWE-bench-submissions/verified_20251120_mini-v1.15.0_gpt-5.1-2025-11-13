@@ -1,0 +1,53 @@
+diff --git a/pylint/pyreverse/inspector.py b/pylint/pyreverse/inspector.py
+index 8fa122022..f8da6ce93 100644
+--- a/pylint/pyreverse/inspector.py
++++ b/pylint/pyreverse/inspector.py
+@@ -19,6 +19,7 @@ import os
+ import traceback
+ 
+ import astroid
++from astroid.helpers import safe_infer
+ 
+ from pylint.pyreverse import utils
+ 
+@@ -232,7 +233,39 @@ class Linker(IdGeneratorMixIn, utils.LocalsVisitor):
+         try:
+             values = set(node.infer())
+             current = set(parent.instance_attrs_type[node.attrname])
+-            parent.instance_attrs_type[node.attrname] = list(current | values)
++            result = current | values
++
++            def _uninformative(v):
++                return (
++                    v is astroid.Uninferable
++                    or isinstance(v, astroid.Const) and v.value is None
++                )
++
++            # If all inferred values are None / Uninferable, try to
++            # retrieve a type annotation for the assigned value.
++            if result and all(_uninformative(v) for v in result):
++                stmt = node.statement()
++                rhs = getattr(stmt, "value", None)
++                # Look for self.attr = param where param is a function
++                # argument with a type annotation.
++                if isinstance(rhs, astroid.Name):
++                    _scope, defs = rhs.lookup(rhs.name)
++                    for defnode in defs:
++                        if isinstance(defnode, astroid.AssignName) and isinstance(defnode.parent, astroid.Arguments):
++                            args = defnode.parent
++                            try:
++                                index = args.args.index(defnode)
++                            except ValueError:
++                                continue
++                            annotations = getattr(args, "annotations", None)
++                            if annotations and index < len(annotations):
++                                annotation = annotations[index]
++                                if annotation is not None:
++                                    inferred = safe_infer(annotation)
++                                    if inferred is not None:
++                                        result.add(inferred)
++
++            parent.instance_attrs_type[node.attrname] = list(result)
+         except astroid.InferenceError:
+             pass
+ 

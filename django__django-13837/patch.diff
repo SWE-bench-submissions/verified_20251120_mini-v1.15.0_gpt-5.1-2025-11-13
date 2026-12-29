@@ -1,0 +1,44 @@
+diff --git a/django/utils/autoreload.py b/django/utils/autoreload.py
+index b8efb9f881..287b742aaa 100644
+--- a/django/utils/autoreload.py
++++ b/django/utils/autoreload.py
+@@ -216,13 +216,37 @@ def get_child_arguments():
+     executable is reported to not have the .exe extension which can cause bugs
+     on reloading.
+     """
++    # Prefer Python's documented way of determining if -m was used by
++    # inspecting the top-level __main__.__spec__:
++    # - __main__.__spec__ is not None iff Python was launched with -m or with
++    #   the name of a directory/zipfile/sys.path entry.
++    # - In the latter cases, __main__.__spec__.parent is the empty string.
++    # - For ``python -m pkg``, the executed module is usually ``pkg.__main__``
++    #   with spec.parent == 'pkg'.
++    import __main__
++
++    args = [sys.executable] + ['-W%s' % o for o in sys.warnoptions]
++
++    main_spec = getattr(__main__, '__spec__', None)
++    main_parent = getattr(main_spec, 'parent', None) if main_spec is not None else None
++    if main_spec is not None and main_parent:
++        # Python was started with -m. Reconstruct the module argument.
++        # If the executed module is a __main__ submodule (e.g. django.__main__),
++        # then the original -m target is the parent package (e.g. django).
++        if main_spec.name == '%s.__main__' % main_parent:
++            module = main_parent
++        else:
++            module = main_spec.name
++        return args + ['-m', module] + sys.argv[1:]
++
++    # Fallbacks for direct script execution (manage.py, django-admin, etc.)
+     import django.__main__
+     django_main_path = Path(django.__main__.__file__)
+     py_script = Path(sys.argv[0])
+ 
+-    args = [sys.executable] + ['-W%s' % o for o in sys.warnoptions]
+     if py_script == django_main_path:
+-        # The server was started with `python -m django runserver`.
++        # The server was started with `python -m django runserver` in an
++        # environment where __main__.__spec__ isn't available or reliable.
+         args += ['-m', 'django']
+         args += sys.argv[1:]
+     elif not py_script.exists():

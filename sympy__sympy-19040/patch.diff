@@ -1,0 +1,39 @@
+diff --git a/sympy/polys/factortools.py b/sympy/polys/factortools.py
+index c6a5f9f063..886112a2a9 100644
+--- a/sympy/polys/factortools.py
++++ b/sympy/polys/factortools.py
+@@ -1266,7 +1266,33 @@ def dmp_factor_list(f, u, K0):
+     if K0.is_FiniteField:  # pragma: no cover
+         coeff, factors = dmp_gf_factor(f, u, K0)
+     elif K0.is_Algebraic:
+-        coeff, factors = dmp_ext_factor(f, u, K0)
++        # Factor over the algebraic field first.
++        coeff_ext, factors_ext = dmp_ext_factor(f, u, K0)
++
++        # Try factoring over the base domain as well. If the
++        # factorization over the base domain produces more
++        # non-trivial factors than the one over the algebraic
++        # field, prefer that factorization. This prevents loss
++        # of factors that already exist over the base field
++        # (see issue #18895).
++        Kb = getattr(K0, 'dom', None)
++        coeff_base = factors_base = None
++        if Kb is not None:
++            try:
++                f_base = dmp_convert(f, u, K0, Kb)
++            except CoercionFailed:
++                f_base = None
++            if f_base is not None:
++                try:
++                    coeff_base, factors_base = dmp_factor_list(f_base, u, Kb)
++                except (CoercionFailed, DomainError):
++                    coeff_base = factors_base = None
++
++        if factors_base and len(factors_base) > len(factors_ext):
++            coeff = K0.convert(coeff_base, Kb)
++            factors = [(dmp_convert(g, u, Kb, K0), k) for (g, k) in factors_base]
++        else:
++            coeff, factors = coeff_ext, factors_ext
+     else:
+         if not K0.is_Exact:
+             K0_inexact, K0 = K0, K0.get_exact()

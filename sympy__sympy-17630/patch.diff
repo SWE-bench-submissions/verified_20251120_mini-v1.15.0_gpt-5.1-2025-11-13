@@ -1,0 +1,44 @@
+diff --git a/sympy/matrices/expressions/blockmatrix.py b/sympy/matrices/expressions/blockmatrix.py
+index 95302a05ca..79f5b36508 100644
+--- a/sympy/matrices/expressions/blockmatrix.py
++++ b/sympy/matrices/expressions/blockmatrix.py
+@@ -164,7 +164,38 @@ def structurally_equal(self, other):
+     def _blockmul(self, other):
+         if (isinstance(other, BlockMatrix) and
+                 self.colblocksizes == other.rowblocksizes):
+-            return BlockMatrix(self.blocks*other.blocks)
++            # Perform block matrix multiplication explicitly in terms of the
++            # individual blocks instead of multiplying the underlying
++            # ``blocks`` matrix.  The latter can introduce scalar ``0`` objects
++            # where matrix blocks are expected, which then breaks code that
++            # assumes every block has ``.rows`` and ``.cols``.
++            #
++            # For each block position (i, j) we compute
++            #
++            #     Sum_k self.blocks[i, k] * other.blocks[k, j]
++            #
++            # If that sum simplifies to a scalar zero we replace it with a
++            # ZeroMatrix of the appropriate shape so that the block structure
++            # (and block sizes) are preserved.
++            result_rows = []
++            for i in range(self.blockshape[0]):
++                row = []
++                for j in range(other.blockshape[1]):
++                    terms = [self.blocks[i, k]*other.blocks[k, j]
++                             for k in range(self.blockshape[1])]
++                    if not terms:
++                        # Degenerate case; fall back to regular multiplication.
++                        return self * other
++                    if len(terms) == 1:
++                        expr = terms[0]
++                    else:
++                        expr = Add(*terms)
++                    if getattr(expr, 'is_zero', False):
++                        expr = ZeroMatrix(self.rowblocksizes[i],
++                                          other.colblocksizes[j])
++                    row.append(expr)
++                result_rows.append(row)
++            return BlockMatrix(result_rows)
+ 
+         return self * other
+ 

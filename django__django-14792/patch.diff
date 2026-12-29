@@ -1,0 +1,25 @@
+diff --git a/django/db/backends/postgresql/operations.py b/django/db/backends/postgresql/operations.py
+index 8d19872bea..addac88e8e 100644
+--- a/django/db/backends/postgresql/operations.py
++++ b/django/db/backends/postgresql/operations.py
+@@ -44,10 +44,16 @@ class DatabaseOperations(BaseDatabaseOperations):
+         return "DATE_TRUNC('%s', %s)" % (lookup_type, field_name)
+ 
+     def _prepare_tzname_delta(self, tzname):
+-        if '+' in tzname:
+-            return tzname.replace('+', '-')
+-        elif '-' in tzname:
+-            return tzname.replace('-', '+')
++        # For plain numeric offsets (e.g. "+10", "-0530", "+05:30"), PostgreSQL
++        # expects the opposite sign to the Python offset when used with
++        # ``AT TIME ZONE``. For named time zones (e.g. "UTC", "Europe/Paris",
++        # "Etc/GMT-10"), the name should be passed through unchanged.
++        if tzname and tzname[0] in '+-':
++            # Only flip the sign for pure numeric offsets (optionally with a
++            # colon separator), e.g. "+10", "-0530", "+05:30".
++            if all(ch.isdigit() or ch == ':' for ch in tzname[1:]):
++                sign = '-' if tzname[0] == '+' else '+'
++                return sign + tzname[1:]
+         return tzname
+ 
+     def _convert_field_to_tz(self, field_name, tzname):

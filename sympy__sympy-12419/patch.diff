@@ -1,0 +1,135 @@
+diff --git a/sympy/concrete/summations.py b/sympy/concrete/summations.py
+index 372487664c..c291c9a577 100644
+--- a/sympy/concrete/summations.py
++++ b/sympy/concrete/summations.py
+@@ -843,6 +843,79 @@ def telescopic(L, R, limits):
+         return telescopic_direct(L, R, s, (i, a, b))
+ 
+ 
++
++def _eval_piecewise_linear(f, limits):
++    """Evaluate simple Piecewise expressions in a finite sum.
++
++    Handles expressions of the form
++
++        Piecewise((c, cond(i)), (0, True))
++
++    where ``cond(i)`` restricts ``i`` to the same closed interval as the
++    summation limits and ``c`` does not depend on ``i``.  In that case the
++    sum is simply ``c * (b - a + 1)``.
++
++    This is particularly useful for sums that arise from finite sums of
++    KroneckerDelta which are represented internally as Piecewise.
++    """
++    from sympy import And
++    from sympy.core.relational import Relational
++
++    (i, a, b) = limits
++
++    # Only handle a two-branch Piecewise with trailing (0, True)
++    if len(f.args) != 2:
++        return None
++    (expr, cond), (expr_else, cond_else) = f.args
++    if expr_else != 0 or cond_else is not True:
++        return None
++    # Expression must be independent of the summation variable
++    if expr.has(i):
++        return None
++    # Condition must be an And of simple inequalities in i
++    if not isinstance(cond, And):
++        return None
++
++    # Fast path: conditions exactly match the summation range
++    # e.g. (i >= a) & (i <= b), possibly in a different but equivalent form.
++    conds = set(cond.args)
++    patterns = [
++        {i >= a, i <= b},
++        {a <= i, i <= b},
++        {i >= a, b >= i},
++        {a <= i, b >= i},
++    ]
++    for pat in patterns:
++        if conds == pat:
++            return expr * (b - a + 1)
++
++    lowers = []
++    uppers = []
++    for rel in cond.args:
++        if not isinstance(rel, Relational):
++            return None
++        # Patterns like lower <= i, lower < i, i >= lower, or i > lower
++        if (rel.rhs == i and rel.rel_op in ('<=', '<')) or (rel.lhs == i and rel.rel_op in ('>=', '>')):
++            lowers.append(rel.lhs if rel.rhs == i else rel.rhs)
++        # Patterns like i <= upper, i < upper, upper >= i, or upper > i
++        elif (rel.lhs == i and rel.rel_op in ('<=', '<')) or (rel.rhs == i and rel.rel_op in ('>=', '>')):
++            uppers.append(rel.rhs if rel.lhs == i else rel.lhs)
++        else:
++            return None
++
++    if not lowers or not uppers:
++        return None
++
++    lower = max(lowers)
++    upper = min(uppers)
++
++    # We only handle the case where the condition matches the summation range
++    if lower != a or upper != b:
++        return None
++
++    return expr * (b - a + 1)
++
++
+ def eval_sum(f, limits):
+     from sympy.concrete.delta import deltasummation, _has_simple_delta
+     from sympy.functions import KroneckerDelta
+@@ -855,6 +928,11 @@ def eval_sum(f, limits):
+     if a == b:
+         return f.subs(i, a)
+     if isinstance(f, Piecewise):
++        # Try a simple pattern where the Piecewise is constant over the
++        # summation range (e.g. coming from finite KroneckerDelta sums).
++        pw = _eval_piecewise_linear(f, limits)
++        if pw is not None:
++            return pw
+         if not any(i in arg.args[1].free_symbols for arg in f.args):
+             # Piecewise conditions do not depend on the dummy summation variable,
+             # therefore we can fold:     Sum(Piecewise((e, c), ...), limits)
+diff --git a/sympy/matrices/expressions/matexpr.py b/sympy/matrices/expressions/matexpr.py
+index b4d759836e..00f0734686 100644
+--- a/sympy/matrices/expressions/matexpr.py
++++ b/sympy/matrices/expressions/matexpr.py
+@@ -7,6 +7,7 @@
+ from sympy.core.compatibility import range
+ from sympy.core.sympify import SympifyError, sympify
+ from sympy.functions import conjugate, adjoint
++from sympy.functions.special.tensor_functions import KroneckerDelta
+ from sympy.matrices import ShapeError
+ from sympy.simplify import simplify
+ 
+@@ -375,8 +376,8 @@ def _eval_derivative(self, v):
+         if self.args[0] != v.args[0]:
+             return S.Zero
+ 
+-        from sympy import KroneckerDelta
+-        return KroneckerDelta(self.args[1], v.args[1])*KroneckerDelta(self.args[2], v.args[2])
++        return KroneckerDelta(self.args[1], v.args[1]) * KroneckerDelta(self.args[2], v.args[2])
++
+ 
+ 
+ class MatrixSymbol(MatrixExpr):
+@@ -476,10 +477,11 @@ def conjugate(self):
+         return self
+ 
+     def _entry(self, i, j):
+-        if i == j:
+-            return S.One
+-        else:
+-            return S.Zero
++        # For symbolic indices, using a plain Python ``i == j`` comparison
++        # would evaluate to False and incorrectly give 0 for all entries of
++        # the identity matrix.  Using KroneckerDelta(i, j) preserves the
++        # correct symbolic behaviour, e.g. under summation.
++        return KroneckerDelta(i, j)
+ 
+     def _eval_determinant(self):
+         return S.One

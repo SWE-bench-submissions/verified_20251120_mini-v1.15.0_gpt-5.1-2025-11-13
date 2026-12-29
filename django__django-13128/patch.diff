@@ -1,0 +1,35 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index d913658291..c241d1bbc5 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -480,6 +480,30 @@ class CombinedExpression(SQLiteNumericMixin, Expression):
+         c.rhs = c.rhs.resolve_expression(query, allow_joins, reuse, summarize, for_save)
+         return c
+ 
++    def _resolve_output_field(self):
++        """
++        Resolve the output field for combined expressions.
++
++        For subtraction of two identical temporal fields (DateField,
++        DateTimeField, or TimeField), the result is a DurationField,
++        matching the behavior of TemporalSubtraction / subtract_temporals()
++        at the SQL level. For all other cases, fall back to the base
++        implementation which requires all source fields to be of the same
++        type.
++        """
++        if self.connector == self.SUB:
++            source_fields = [source for source in self.get_source_fields() if source is not None]
++            if len(source_fields) == 2:
++                lhs_field, rhs_field = source_fields
++                temporal_field_classes = (
++                    fields.DateField,
++                    fields.DateTimeField,
++                    fields.TimeField,
++                )
++                if isinstance(lhs_field, temporal_field_classes) and isinstance(rhs_field, lhs_field.__class__):
++                    return fields.DurationField()
++        return super()._resolve_output_field()
++
+ 
+ class DurationExpression(CombinedExpression):
+     def compile(self, side, compiler, connection):

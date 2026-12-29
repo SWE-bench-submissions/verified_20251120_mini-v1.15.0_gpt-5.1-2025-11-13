@@ -1,0 +1,34 @@
+diff --git a/sympy/physics/quantum/tensorproduct.py b/sympy/physics/quantum/tensorproduct.py
+index 9dd10d219e..12c6138ae0 100644
+--- a/sympy/physics/quantum/tensorproduct.py
++++ b/sympy/physics/quantum/tensorproduct.py
+@@ -382,7 +382,23 @@ def tensor_product_simp(e, **hints):
+     if isinstance(e, Add):
+         return Add(*[tensor_product_simp(arg) for arg in e.args])
+     elif isinstance(e, Pow):
+-        return tensor_product_simp(e.base) ** e.exp
++        # If this is a power of a TensorProduct, distribute integer powers
++        # over the tensor factors so that internal simplifications (like
++        # Pauli(3)**2 -> 1) can take effect component-wise:
++        #
++        #   (A \otimes B)**n  ->  A**n \otimes B**n
++        #
++        # For other kinds of bases, fall back to the original behaviour.
++        if isinstance(e.base, TensorProduct) and e.exp.is_integer:
++            base = tensor_product_simp(e.base)
++            if isinstance(base, TensorProduct):
++                return TensorProduct(*[
++                    tensor_product_simp(arg**e.exp) for arg in base.args
++                ])
++            else:
++                return base**e.exp
++        else:
++            return tensor_product_simp(e.base) ** e.exp
+     elif isinstance(e, Mul):
+         return tensor_product_simp_Mul(e)
+     elif isinstance(e, Commutator):
+@@ -391,3 +407,4 @@ def tensor_product_simp(e, **hints):
+         return AntiCommutator(*[tensor_product_simp(arg) for arg in e.args])
+     else:
+         return e
++

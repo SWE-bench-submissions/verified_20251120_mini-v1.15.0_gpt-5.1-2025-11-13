@@ -1,0 +1,32 @@
+diff --git a/sympy/sets/conditionset.py b/sympy/sets/conditionset.py
+index 118eda6f77..d220f4167c 100644
+--- a/sympy/sets/conditionset.py
++++ b/sympy/sets/conditionset.py
+@@ -243,7 +243,26 @@ def _eval_subs(self, old, new):
+         cond = self.condition.subs(old, new)
+         base = self.base_set.subs(old, new)
+         if cond is S.true:
+-            return ConditionSet(new, Contains(new, base), base)
++            # If the original condition depended on the dummy symbol then
++            # keep the existing behaviour which refines the result using
++            # membership information about ``new`` in ``base``. This is
++            # relied upon by e.g.:
++            #   ConditionSet(n, n < x, Interval(0, oo)).subs(x, p)
++            #
++            # However, if the original condition did *not* depend on the
++            # dummy symbol, then after substitution the ConditionSet
++            # simply reduces to the (possibly substituted) base set,
++            # behaving like:
++            #   Piecewise((base, condition), (EmptySet, True))
++            # In that case we should *not* create a new ConditionSet whose
++            # dummy symbol is ``new`` (which can even be a non-symbol), as
++            # that leads to confusing outputs such as
++            #   {1/3 | 1/3 ∊ base ∧ (1/3 ∈ base)}
++            # observed when the base set is an ImageSet.
++            if self.condition.has(self.sym):
++                return ConditionSet(new, Contains(new, base), base)
++            else:
++                return base
+         return self.func(self.sym, cond, base)
+ 
+     def dummy_eq(self, other, symbol=None):

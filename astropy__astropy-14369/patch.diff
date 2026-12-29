@@ -1,0 +1,64 @@
+diff --git a/astropy/units/format/cds.py b/astropy/units/format/cds.py
+index 307e987ed6..9a4b6bcb5f 100644
+--- a/astropy/units/format/cds.py
++++ b/astropy/units/format/cds.py
+@@ -295,6 +295,25 @@ class CDS(Base):
+         if not isinstance(s, str):
+             s = s.decode("ascii")
+ 
++        # Normalize chained divisions to be left-associative, as intended by the
++        # CDS standard.  The grammar for CDS units is effectively right-associative
++        # for division, so an expression like ``J/m/s/kpc2`` would otherwise be
++        # interpreted as ``J s / (m kpc2)``.  Rewrite such expressions by grouping
++        # all denominators together in a single parenthesized product:
++        #
++        #     J/m/s/kpc2  ->  J/(m.s.kpc2)
++        #
++        # which the existing grammar parses as J divided by the product of all
++        # denominator units.  This is done purely as a preprocessing step on the
++        # input string so that existing parser tables remain valid.
++        if s.count("/") > 1:
++            parts = s.split("/")
++            # Only rewrite well-formed expressions that start with a unit/factor,
++            # not with a leading division operator.
++            if parts[0]:
++                denom = ".".join(parts[1:])
++                s = parts[0] + "/(" + denom + ")"
++
+         # This is a short circuit for the case where the string
+         # is just a single unit name
+         try:
+diff --git a/pyproject.toml b/pyproject.toml
+index 5b691556b8..f24abc3b05 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+ [build-system]
+-requires = ["setuptools",
++requires = ["setuptools==68.0.0",
+             "setuptools_scm>=6.2",
+             "wheel",
+             "cython==0.29.30",
+diff --git a/tab.txt b/tab.txt
+new file mode 100644
+index 0000000000..b20ae6c5fb
+--- /dev/null
++++ b/tab.txt
+@@ -0,0 +1,17 @@
++Title:
++Authors:
++Table:
++================================================================================
++Byte-by-byte Description of file: tab.txt
++--------------------------------------------------------------------------------
++   Bytes Format Units           		Label      Explanations
++--------------------------------------------------------------------------------
++   1- 10 A10    ---            		ID         ID
++  12- 21 F10.5  10+3J/m/s/kpc2    	SBCONT     Cont surface brightness
++  23- 32 F10.5  10-7J/s/kpc2 		SBLINE     Line surface brightness
++--------------------------------------------------------------------------------
++ID0001     70.99200   38.51040      
++ID0001     13.05120   28.19240      
++ID0001     3.83610    10.98370      
++ID0001     1.99101    6.78822       
++ID0001     1.31142    5.01932      

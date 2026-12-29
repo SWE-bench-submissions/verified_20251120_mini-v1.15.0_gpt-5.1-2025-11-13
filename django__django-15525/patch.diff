@@ -1,0 +1,20 @@
+diff --git a/django/core/serializers/base.py b/django/core/serializers/base.py
+index da85cb4b92..833bbf6c7a 100644
+--- a/django/core/serializers/base.py
++++ b/django/core/serializers/base.py
+@@ -336,7 +336,14 @@ def build_instance(Model, data, db):
+         and hasattr(default_manager, "get_by_natural_key")
+         and hasattr(Model, "natural_key")
+     ):
+-        natural_key = Model(**data).natural_key()
++        # Bind the temporary instance used for natural key computation to
++        # the same database alias as the deserialization process so that
++        # any related-object lookups performed inside Model.natural_key()
++        # (e.g. via foreign keys) use the correct database.
++        obj = Model(**data)
++        if db is not None and getattr(obj, "_state", None) is not None:
++            obj._state.db = db
++        natural_key = obj.natural_key()
+         try:
+             data[Model._meta.pk.attname] = Model._meta.pk.to_python(
+                 default_manager.db_manager(db).get_by_natural_key(*natural_key).pk

@@ -1,0 +1,45 @@
+diff --git a/lib/matplotlib/colorbar.py b/lib/matplotlib/colorbar.py
+index c59b0ac815..573d6f609a 100644
+--- a/lib/matplotlib/colorbar.py
++++ b/lib/matplotlib/colorbar.py
+@@ -651,8 +651,30 @@ class Colorbar:
+             if not self.drawedges:
+                 if len(self._y) >= self.n_rasterize:
+                     self.solids.set_rasterized(True)
+-        self.dividers.set_segments(
+-            np.dstack([X, Y])[1:-1] if self.drawedges else [])
++        if self.drawedges:
++            segments = np.dstack([X, Y])
++            n = segments.shape[0]
++            # Start from interior boundaries to avoid overdrawing the outer frame.
++            idx = np.arange(n)[1:-1]
++            # For extended colorbars, also draw edges at the junction between the
++            # main colorbar and the extend triangles / rectangles. Which end of
++            # the mesh corresponds to the lower / upper visual end depends on
++            # whether the long axis is inverted.
++            if self._long_axis().get_inverted():
++                lower_idx, upper_idx = n - 1, 0
++            else:
++                lower_idx, upper_idx = 0, n - 1
++            extra = []
++            if self._extend_lower():
++                extra.append(lower_idx)
++            if self._extend_upper():
++                extra.append(upper_idx)
++            if extra:
++                idx = np.unique(np.concatenate([idx, np.array(extra, dtype=int)]))
++            segments = segments[idx]
++        else:
++            segments = []
++        self.dividers.set_segments(segments)
+ 
+     def _add_solids_patches(self, X, Y, C, mappable):
+         hatches = mappable.hatches * len(C)  # Have enough hatches.
+diff --git a/tmp/colorbar_extend_both_drawedges.png b/tmp/colorbar_extend_both_drawedges.png
+new file mode 100644
+index 0000000000..bef744d8d1
+Binary files /dev/null and b/tmp/colorbar_extend_both_drawedges.png differ
+diff --git a/tmp/colorbar_extend_both_drawedges_final.png b/tmp/colorbar_extend_both_drawedges_final.png
+new file mode 100644
+index 0000000000..bef744d8d1
+Binary files /dev/null and b/tmp/colorbar_extend_both_drawedges_final.png differ

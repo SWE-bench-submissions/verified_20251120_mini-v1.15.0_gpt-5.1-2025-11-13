@@ -1,0 +1,37 @@
+diff --git a/django/db/migrations/operations/models.py b/django/db/migrations/operations/models.py
+index d17232e4ec..b019c9eb72 100644
+--- a/django/db/migrations/operations/models.py
++++ b/django/db/migrations/operations/models.py
+@@ -967,7 +967,31 @@ class RenameIndex(IndexOperation):
+ 
+     def database_backwards(self, app_label, schema_editor, from_state, to_state):
+         if self.old_fields:
+-            # Backward operation with unnamed index is a no-op.
++            to_model = to_state.apps.get_model(app_label, self.model_name)
++            if not self.allow_migrate_model(schema_editor.connection.alias, to_model):
++                return
++            from_model = from_state.apps.get_model(app_label, self.model_name)
++            columns = [
++                from_model._meta.get_field(field).column for field in self.old_fields
++            ]
++            opts = to_model._meta
++            fields_tuple = tuple(self.old_fields)
++            if any(tuple(fields) == fields_tuple for fields in opts.index_together):
++                suffix = "_idx"
++            elif any(tuple(fields) == fields_tuple for fields in opts.unique_together):
++                suffix = "_uniq"
++            else:
++                # If the unnamed index doesn't originate from index_together or
++                # unique_together, avoid making assumptions about the original name.
++                return
++            old_index_name = schema_editor._create_index_name(
++                opts.db_table,
++                columns,
++                suffix=suffix,
++            )
++            old_index = models.Index(fields=self.old_fields, name=self.new_name)
++            new_index = models.Index(fields=self.old_fields, name=old_index_name)
++            schema_editor.rename_index(from_model, old_index, new_index)
+             return
+ 
+         self.new_name_lower, self.old_name_lower = (

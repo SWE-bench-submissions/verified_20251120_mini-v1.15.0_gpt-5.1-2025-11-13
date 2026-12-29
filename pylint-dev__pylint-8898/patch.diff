@@ -1,0 +1,71 @@
+diff --git a/pylint/utils/utils.py b/pylint/utils/utils.py
+index fa7f7b92f..89edb6c6a 100644
+--- a/pylint/utils/utils.py
++++ b/pylint/utils/utils.py
+@@ -247,10 +247,65 @@ def _unquote(string: str) -> str:
+     return string
+ 
+ 
++def _csv_split(value: str, sep: str = ",") -> list[str]:
++    """Split a comma separated string while allowing commas inside bracketed
++    constructs or escaped with a backslash.
++
++    A comma acts as a separator only when it is not escaped (``\\,``) and
++    not inside any (), [] or {} pair. This is particularly important for
++    options that take lists of regular expressions, such as ``regexp_csv``.
++    """
++    parts: list[str] = []
++    current: list[str] = []
++    paren = square = curly = 0
++    i = 0
++    length = len(value)
++
++    while i < length:
++        ch = value[i]
++
++        # Handle escaped commas: "\," becomes a literal "," in the value.
++        if ch == "\\" and i + 1 < length and value[i + 1] == sep:
++            current.append(sep)
++            i += 2
++            continue
++
++        if ch == "(":
++            paren += 1
++        elif ch == ")":
++            if paren:
++                paren -= 1
++        elif ch == "[":
++            square += 1
++        elif ch == "]":
++            if square:
++                square -= 1
++        elif ch == "{":
++            curly += 1
++        elif ch == "}":
++            if curly:
++                curly -= 1
++
++        if ch == sep and not (paren or square or curly):
++            item = "".join(current).strip()
++            if item:
++                parts.append(item)
++            current = []
++        else:
++            current.append(ch)
++
++        i += 1
++
++    item = "".join(current).strip()
++    if item:
++        parts.append(item)
++    return parts
++
++
+ def _check_csv(value: list[str] | tuple[str] | str) -> Sequence[str]:
+     if isinstance(value, (list, tuple)):
+         return value
+-    return _splitstrip(value)
++    return _csv_split(value)
+ 
+ 
+ def _comment(string: str) -> str:

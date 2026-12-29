@@ -1,0 +1,49 @@
+diff --git a/django/template/engine.py b/django/template/engine.py
+index dfaa67ba12..ff9ce58d59 100644
+--- a/django/template/engine.py
++++ b/django/template/engine.py
+@@ -160,7 +160,7 @@ class Engine:
+         if isinstance(context, Context):
+             return t.render(context)
+         else:
+-            return t.render(Context(context))
++            return t.render(Context(context, autoescape=self.autoescape))
+ 
+     def select_template(self, template_name_list):
+         """
+diff --git a/django/template/loaders/filesystem.py b/django/template/loaders/filesystem.py
+index 2e49e3d6b3..3f1c1dc4d4 100644
+--- a/django/template/loaders/filesystem.py
++++ b/django/template/loaders/filesystem.py
+@@ -2,6 +2,8 @@
+ Wrapper for loading templates from the filesystem.
+ """
+ 
++import os
++import stat
+ from django.core.exceptions import SuspiciousFileOperation
+ from django.template import Origin, TemplateDoesNotExist
+ from django.utils._os import safe_join
+@@ -19,6 +21,15 @@ class Loader(BaseLoader):
+         return self.dirs if self.dirs is not None else self.engine.dirs
+ 
+     def get_contents(self, origin):
++        # Check file permissions explicitly so that unreadable files consistently
++        # raise PermissionError, even in environments where the running user may
++        # bypass OS-level permission checks (e.g. root).
++        try:
++            mode = os.stat(origin.name).st_mode
++        except FileNotFoundError:
++            raise TemplateDoesNotExist(origin)
++        if not (mode & (stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)):
++            raise PermissionError('Permission denied')
+         try:
+             with open(origin.name, encoding=self.engine.file_charset) as fp:
+                 return fp.read()
+@@ -43,4 +54,4 @@ class Loader(BaseLoader):
+                 name=name,
+                 template_name=template_name,
+                 loader=self,
+-            )
++            )
+\ No newline at end of file

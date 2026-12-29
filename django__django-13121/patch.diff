@@ -1,0 +1,54 @@
+diff --git a/django/db/backends/base/operations.py b/django/db/backends/base/operations.py
+index 2e283a3193..2625c7f59e 100644
+--- a/django/db/backends/base/operations.py
++++ b/django/db/backends/base/operations.py
+@@ -579,8 +579,47 @@ class BaseDatabaseOperations:
+         return []
+ 
+     def convert_durationfield_value(self, value, expression, connection):
+-        if value is not None:
+-            return datetime.timedelta(0, 0, value)
++        """Convert a value returned from the database to a timedelta.
++
++        Backends without a native duration type generally store durations as
++        an integer number of microseconds, but some expressions (e.g. on
++        SQLite or MySQL) can return a string representation or a
++        ``datetime.timedelta`` instance directly. Handle all of these
++        cases gracefully.
++        """
++        if value is None:
++            return None
++        # If the backend already returned a timedelta, pass it through.
++        if isinstance(value, datetime.timedelta):
++            return value
++        # Most backends without native duration support use a bigint of
++        # microseconds to store durations.
++        if isinstance(value, int):
++            return datetime.timedelta(microseconds=value)
++        # Decimal and float values are also interpreted as a number of
++        # microseconds.
++        if isinstance(value, (decimal.Decimal, float)):
++            return datetime.timedelta(microseconds=int(value))
++        # For string values, first try to interpret them as an integer
++        # number of microseconds. If that fails, fall back to Django's
++        # duration parser which understands the "[DD] [[HH:]MM:]ss[.uuuuuu]"
++        # format as well as the string representation of
++        # ``datetime.timedelta`` used by SQLite's helper functions.
++        if isinstance(value, str):
++            try:
++                microseconds = int(value)
++            except (TypeError, ValueError):
++                from django.utils.dateparse import parse_duration
++                parsed = parse_duration(value)
++                if parsed is not None:
++                    return parsed
++            else:
++                return datetime.timedelta(microseconds=microseconds)
++        # Fallback: try parsing any other type via its string
++        # representation.
++        from django.utils.dateparse import parse_duration
++        parsed = parse_duration(str(value))
++        return parsed if parsed is not None else value
+ 
+     def check_expression_support(self, expression):
+         """

@@ -1,0 +1,49 @@
+diff --git a/sympy/sets/sets.py b/sympy/sets/sets.py
+index 917717bb74..dc53c019bd 100644
+--- a/sympy/sets/sets.py
++++ b/sympy/sets/sets.py
+@@ -999,10 +999,44 @@ def _complement(self, other):
+             return Union(a, b)
+ 
+         if isinstance(other, FiniteSet):
++            # Compute other - self where other is a finite set.
++            # If there are no numeric elements in ``other`` we defer to the
++            # default behaviour (no evaluation), to avoid incorrectly
++            # simplifying purely symbolic complements.
+             nums = [m for m in other.args if m.is_number]
+             if nums == []:
+                 return None
+ 
++            outside = []
++            unknown = []
++            for el in other:
++                c = sympify(self.contains(el))
++                if c is S.true:
++                    # Element definitely lies inside the interval: remove it.
++                    continue
++                elif c is S.false:
++                    # Element definitely lies outside the interval: keep it.
++                    outside.append(el)
++                else:
++                    # Membership is unknown (e.g. symbolic): keep it under an
++                    # unevaluated Complement so that we don't over-simplify.
++                    unknown.append(el)
++
++            result = None
++            if outside:
++                result = FiniteSet(*outside)
++            if unknown:
++                comp = Complement(FiniteSet(*unknown), self, evaluate=False)
++                if result is None:
++                    result = comp
++                else:
++                    result = Union(result, comp, evaluate=False)
++
++            if result is None:
++                # All elements of ``other`` lie inside ``self``.
++                return S.EmptySet
++            return result
++
+         return Set._complement(self, other)
+ 
+ 

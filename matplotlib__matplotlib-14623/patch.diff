@@ -1,0 +1,62 @@
+diff --git a/lib/matplotlib/ticker.py b/lib/matplotlib/ticker.py
+index 209a3f92ce..fc648ce965 100644
+--- a/lib/matplotlib/ticker.py
++++ b/lib/matplotlib/ticker.py
+@@ -2376,11 +2376,22 @@ class LogLocator(Locator):
+         return vmin, vmax
+ 
+     def nonsingular(self, vmin, vmax):
++        """Return a non-singular range suitable for a log scale.
++
++        This largely mirrors :func:`matplotlib.transforms.nonsingular` but
++        additionally enforces the domain restrictions of a log scale,
++        while preserving the input order of *vmin* and *vmax* so that
++        inverted log axes (where *vmin* > *vmax*) continue to work.
++        """
+         if not np.isfinite(vmin) or not np.isfinite(vmax):
+-            return 1, 10  # initial range, no data plotted yet
++            # Initial range, no data plotted yet; axis orientation is not
++            # meaningful here so just use a canonical range.
++            return 1, 10
+ 
+-        if vmin > vmax:
++        inverted = vmin > vmax
++        if inverted:
+             vmin, vmax = vmax, vmin
++
+         if vmax <= 0:
+             cbook._warn_external(
+                 "Data has no positive values, and therefore cannot be "
+@@ -2395,6 +2406,9 @@ class LogLocator(Locator):
+         if vmin == vmax:
+             vmin = _decade_less(vmin, self._base)
+             vmax = _decade_greater(vmax, self._base)
++
++        if inverted:
++            vmin, vmax = vmax, vmin
+         return vmin, vmax
+ 
+ 
+diff --git a/reproduce_log_invert_bug.py b/reproduce_log_invert_bug.py
+new file mode 100644
+index 0000000000..628ec87d1d
+--- /dev/null
++++ b/reproduce_log_invert_bug.py
+@@ -0,0 +1,17 @@
++import sys
++sys.path.insert(0, "lib")  # use repo's matplotlib
++
++import numpy as np
++import matplotlib
++matplotlib.use("Agg")
++import matplotlib.pyplot as plt
++
++y = np.linspace(1000e2, 1, 100)
++x = np.exp(-np.linspace(0, 1, y.size))
++
++for yscale in ("linear", "log"):
++    fig, ax = plt.subplots()
++    ax.plot(x, y)
++    ax.set_yscale(yscale)
++    ax.set_ylim(y.max(), y.min())
++    print(yscale, "ylim:", ax.get_ylim())

@@ -1,0 +1,30 @@
+diff --git a/django/db/backends/sqlite3/operations.py b/django/db/backends/sqlite3/operations.py
+index 1f77b3109f..bb8b4e7cb1 100644
+--- a/django/db/backends/sqlite3/operations.py
++++ b/django/db/backends/sqlite3/operations.py
+@@ -11,7 +11,7 @@ from django.db.backends.base.operations import BaseDatabaseOperations
+ from django.db.models.expressions import Col
+ from django.utils import timezone
+ from django.utils.dateparse import parse_date, parse_datetime, parse_time
+-from django.utils.functional import cached_property
++from django.utils.functional import SimpleLazyObject, cached_property
+ 
+ 
+ class DatabaseOperations(BaseDatabaseOperations):
+@@ -131,6 +131,16 @@ class DatabaseOperations(BaseDatabaseOperations):
+                 results += self._quote_params_for_last_executed_query(chunk)
+             return results
+ 
++        # Normalize parameters for use with the underlying sqlite3 driver.
++        # In particular, SimpleLazyObject instances (e.g. TemplateView URL
++        # kwargs wrapped for deprecation warnings) aren't directly supported
++        # as SQLite parameters. Coerce them to strings so this helper, which
++        # is only used for last_executed_query(), can safely quote them.
++        params = [
++            str(param) if isinstance(param, SimpleLazyObject) else param
++            for param in params
++        ]
++
+         sql = 'SELECT ' + ', '.join(['QUOTE(?)'] * len(params))
+         # Bypass Django's wrappers and use the underlying sqlite3 connection
+         # to avoid logging this query - it would trigger infinite recursion.

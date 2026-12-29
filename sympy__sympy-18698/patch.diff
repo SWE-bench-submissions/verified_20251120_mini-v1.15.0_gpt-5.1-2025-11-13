@@ -1,0 +1,32 @@
+diff --git a/sympy/polys/polytools.py b/sympy/polys/polytools.py
+index c9e77a901f..d1c96a1744 100644
+--- a/sympy/polys/polytools.py
++++ b/sympy/polys/polytools.py
+@@ -5899,6 +5899,27 @@ def _symbolic_factor_list(expr, opt, method):
+     """Helper function for :func:`_symbolic_factor`. """
+     coeff, factors = S.One, []
+ 
++    # For square-free decomposition in the context of sqf_list (which calls
++    # _generic_factor_list and does not set a 'fraction' option), if the
++    # expression can be treated as a single polynomial then use the
++    # polynomial's sqf_list directly. This matches Poly.sqf_list behavior,
++    # combining irreducible factors that share the same multiplicity into
++    # square-free components (e.g. (x - 2)**3*(x - 3)**3 -> (x**2 - 5*x + 6, 3)).
++    #
++    # When called from sqf (via _symbolic_factor), 'fraction' is present in
++    # opt and we must *not* take this shortcut, otherwise rational inputs
++    # like f/(x**2 + y**2) would be treated as a single polynomial over a
++    # rational function field and the denominator would incorrectly disappear.
++    if method == 'sqf' and 'fraction' not in opt:
++        try:
++            poly, _ = _poly_from_expr(expr, opt)
++        except PolificationFailed:
++            pass
++        else:
++            func = getattr(poly, method + '_list')
++            _coeff, _factors = func()
++            return _coeff, [(f, k) for f, k in _factors]
++
+     args = [i._eval_factor() if hasattr(i, '_eval_factor') else i
+         for i in Mul.make_args(expr)]
+     for arg in args:

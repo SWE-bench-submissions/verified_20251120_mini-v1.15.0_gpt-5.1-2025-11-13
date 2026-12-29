@@ -1,0 +1,72 @@
+diff --git a/sympy/combinatorics/homomorphisms.py b/sympy/combinatorics/homomorphisms.py
+index bb7bdf32ba..1fa30a7cf9 100644
+--- a/sympy/combinatorics/homomorphisms.py
++++ b/sympy/combinatorics/homomorphisms.py
+@@ -309,41 +309,39 @@ def homomorphism(domain, codomain, gens, images=(), check=True):
+ 
+ def _check_homomorphism(domain, codomain, images):
+     if hasattr(domain, 'relators'):
++        # FpGroup-like domains provide their own relators.
+         rels = domain.relators
++        pres_gens = getattr(domain, 'generators', ())
+     else:
+-        gens = domain.presentation().generators
+-        rels = domain.presentation().relators
++        # For permutation (and free) groups, use an FpGroup presentation.
++        pres = domain.presentation()
++        pres_gens = pres.generators
++        rels = pres.relators
+     identity = codomain.identity
+ 
++    # Map presentation generators to actual domain generators.
++    if isinstance(domain, PermutationGroup):
++        gen_map = {sym: domain.generators[i] for i, sym in enumerate(pres_gens)}
++    else:
++        # For FpGroup/FreeGroup the presentation generators *are*
++        # the group generators.
++        gen_map = {sym: sym for sym in pres_gens}
++
+     def _image(r):
+         if r.is_identity:
+             return identity
+-        else:
+-            w = identity
+-            r_arr = r.array_form
+-            i = 0
+-            j = 0
+-            # i is the index for r and j is for
+-            # r_arr. r_arr[j] is the tuple (sym, p)
+-            # where sym is the generator symbol
+-            # and p is the power to which it is
+-            # raised while r[i] is a generator
+-            # (not just its symbol) or the inverse of
+-            # a generator - hence the need for
+-            # both indices
+-            while i < len(r):
+-                power = r_arr[j][1]
+-                if isinstance(domain, PermutationGroup) and r[i] in gens:
+-                    s = domain.generators[gens.index(r[i])]
+-                else:
+-                    s = r[i]
+-                if s in images:
+-                    w = w*images[s]**power
+-                elif s**-1 in images:
+-                    w = w*images[s**-1]**power
+-                i += abs(power)
+-                j += 1
+-            return w
++        w = identity
++        for sym, power in r.array_form:
++            # sym is the underlying generator; power may be positive
++            # or negative. We evaluate the image of the relation by
++            # mapping sym to the corresponding domain generator and
++            # using the exponent directly.
++            s = gen_map.get(sym, sym)
++            if s in images:
++                w = w*images[s]**power
++            elif s**-1 in images:
++                w = w*images[s**-1]**power
++        return w
+ 
+     for r in rels:
+         if isinstance(codomain, FpGroup):

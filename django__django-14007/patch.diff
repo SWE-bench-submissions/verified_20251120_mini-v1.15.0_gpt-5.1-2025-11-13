@@ -1,0 +1,88 @@
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index f02199d97c..429344e035 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1230,6 +1230,16 @@ class SQLCompiler:
+                 yield row
+ 
+ 
++
++
++class _FieldValueExpression:
++    def __init__(self, field):
++        self.output_field = field
++
++    def get_db_converters(self, connection):
++        return self.output_field.get_db_converters(connection)
++
++
+ class SQLInsertCompiler(SQLCompiler):
+     returning_fields = None
+     returning_params = tuple()
+@@ -1319,24 +1329,13 @@ class SQLInsertCompiler(SQLCompiler):
+         if not value_rows:
+             return [], []
+ 
+-        # list of (sql, [params]) tuples for each object to be saved
+-        # Shape: [n_objs][n_fields][2]
+         rows_of_fields_as_sql = (
+             (self.field_as_sql(field, v) for field, v in zip(fields, row))
+             for row in value_rows
+         )
+-
+-        # tuple like ([sqls], [[params]s]) for each object to be saved
+-        # Shape: [n_objs][2][n_fields]
+         sql_and_param_pair_rows = (zip(*row) for row in rows_of_fields_as_sql)
+-
+-        # Extract separate lists for placeholders and params.
+-        # Each of these has shape [n_objs][n_fields]
+         placeholder_rows, param_rows = zip(*sql_and_param_pair_rows)
+-
+-        # Params for each field are still lists, and need to be flattened.
+         param_rows = [[p for ps in row for p in ps] for row in param_rows]
+-
+         return placeholder_rows, param_rows
+ 
+     def as_sql(self):
+@@ -1411,15 +1410,33 @@ class SQLInsertCompiler(SQLCompiler):
+                 cursor.execute(sql, params)
+             if not self.returning_fields:
+                 return []
+-            if self.connection.features.can_return_rows_from_bulk_insert and len(self.query.objs) > 1:
+-                return self.connection.ops.fetch_returned_insert_rows(cursor)
+-            if self.connection.features.can_return_columns_from_insert:
++            if (
++                self.connection.features.can_return_rows_from_bulk_insert and
++                len(self.query.objs) > 1
++            ):
++                rows = self.connection.ops.fetch_returned_insert_rows(cursor)
++            elif self.connection.features.can_return_columns_from_insert:
+                 assert len(self.query.objs) == 1
+-                return [self.connection.ops.fetch_returned_insert_columns(cursor, self.returning_params)]
+-            return [(self.connection.ops.last_insert_id(
+-                cursor, self.query.get_meta().db_table, self.query.get_meta().pk.column
+-            ),)]
+-
++                rows = [
++                    self.connection.ops.fetch_returned_insert_columns(
++                        cursor,
++                        self.returning_params,
++                    )
++                ]
++            else:
++                rows = [(
++                    self.connection.ops.last_insert_id(
++                        cursor,
++                        self.query.get_meta().db_table,
++                        self.query.get_meta().pk.column,
++                    ),
++                )]
++        if self.returning_fields:
++            expressions = [_FieldValueExpression(field) for field in self.returning_fields]
++            converters = self.get_converters(expressions)
++            if converters:
++                rows = list(self.apply_converters(rows, converters))
++        return rows
+ 
+ class SQLDeleteCompiler(SQLCompiler):
+     @cached_property

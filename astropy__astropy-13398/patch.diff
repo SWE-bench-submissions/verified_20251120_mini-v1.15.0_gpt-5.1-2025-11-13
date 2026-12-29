@@ -1,0 +1,192 @@
+diff --git a/astropy/coordinates/builtin_frames/__init__.py b/astropy/coordinates/builtin_frames/__init__.py
+index 6fd688c285..1d6e1a9a36 100644
+--- a/astropy/coordinates/builtin_frames/__init__.py
++++ b/astropy/coordinates/builtin_frames/__init__.py
+@@ -47,6 +47,7 @@ from . import galactic_transforms
+ from . import supergalactic_transforms
+ from . import icrs_cirs_transforms
+ from . import cirs_observed_transforms
++from . import itrs_observed_transforms
+ from . import icrs_observed_transforms
+ from . import intermediate_rotation_transforms
+ from . import ecliptic_transforms
+diff --git a/astropy/coordinates/builtin_frames/itrs_observed_transforms.py b/astropy/coordinates/builtin_frames/itrs_observed_transforms.py
+new file mode 100644
+index 0000000000..cfd4ba40c8
+--- /dev/null
++++ b/astropy/coordinates/builtin_frames/itrs_observed_transforms.py
+@@ -0,0 +1,163 @@
++# Licensed under a 3-clause BSD style license - see LICENSE.rst
++"""
++Direct transformation functions between ITRS and the "observed" systems
++(:class:`~astropy.coordinates.builtin_frames.AltAz` and
++:class:`~astropy.coordinates.builtin_frames.HADec`).
++
++These transformations are intended primarily for near-Earth objects whose
++positions are naturally specified in the Earth-fixed ITRS frame (e.g.,
++satellites, aircraft, nearby terrain).  They stay entirely within the ITRS,
++treating ITRS positions as time invariant, and convert only between ITRS,
++AltAz, and HADec coordinates.
++
++In particular, these transforms:
++* Work in topocentric ITRS, using simple rotations based on the observer's
++  geodetic longitude and latitude.
++* Do *not* attempt to synchronize or propagate ``obstime`` for ITRS
++  coordinates.  The ITRS position is interpreted as fixed to the rotating
++  Earth, so transforming between different obstimes does not move the
++  coordinate in space – only the frame attributes change.
++"""
++
++import numpy as np
++
++from astropy import units as u
++from astropy.coordinates.matrix_utilities import rotation_matrix, matrix_transpose
++from astropy.coordinates.baseframe import frame_transform_graph
++from astropy.coordinates.transformations import FunctionTransformWithFiniteDifference
++
++from .altaz import AltAz
++from .hadec import HADec
++from .itrs import ITRS
++from .utils import PIOVER2
++
++
++def _itrs_to_observed_mat(observed_frame):
++    """
++    Construct the rotation matrix that converts ITRS Cartesian coordinates in a
++    *topocentric* frame into either AltAz or HADec coordinates for a given
++    observed frame.
++
++    Parameters
++    ----------
++    observed_frame : `~astropy.coordinates.AltAz` or
++        `~astropy.coordinates.HADec`
++        The target observed frame. Its ``location`` attribute must be set.
++
++    Returns
++    -------
++    mat : `~numpy.ndarray`
++        A 3x3 rotation matrix that transforms topocentric ITRS vectors into
++        the coordinates of ``observed_frame``.
++    """
++    if observed_frame.location is None:
++        raise ValueError("Observed frame must have a 'location' set for "
++                         "ITRS <-> AltAz / HADec transforms.")
++
++    lon, lat, _ = observed_frame.location.to_geodetic('WGS84')
++    elong = lon.to_value(u.radian)
++
++    if isinstance(observed_frame, AltAz):
++        # Form ITRS-to-AltAz matrix.
++        # AltAz frame is left-handed: +x_North, +y_East, +z_Up, but az measured
++        # East of North, so we include a flip of the ITRS x-axis.
++        elat = lat.to_value(u.radian)
++
++        minus_x = np.eye(3)
++        minus_x[0, 0] = -1.0
++
++        mat = (minus_x
++               @ rotation_matrix(PIOVER2 - elat, 'y', unit=u.radian)
++               @ rotation_matrix(elong, 'z', unit=u.radian))
++    else:
++        # Form ITRS-to-HADec matrix.
++        # HADec frame is left-handed, so flip the y-axis.
++        minus_y = np.eye(3)
++        minus_y[1, 1] = -1.0
++        mat = minus_y @ rotation_matrix(elong, 'z', unit=u.radian)
++
++    return mat
++
++
++@frame_transform_graph.transform(FunctionTransformWithFiniteDifference, ITRS, AltAz)
++@frame_transform_graph.transform(FunctionTransformWithFiniteDifference, ITRS, HADec)
++def itrs_to_observed(itrs_coo, observed_frame):
++    """
++    Transform from geocentric ITRS to an observed frame (AltAz or HADec),
++    staying entirely within ITRS.
++
++    The input ITRS coordinates are interpreted as *time invariant* positions
++    fixed to the rotating Earth.  No attempt is made to propagate or otherwise
++    interpret their ``obstime``; only the observer's location and the relative
++    topocentric vector are used.
++
++    Parameters
++    ----------
++    itrs_coo : `~astropy.coordinates.ITRS`
++        Input coordinate(s) in the ITRS frame.
++    observed_frame : `~astropy.coordinates.AltAz` or
++        `~astropy.coordinates.HADec`
++        Target observed frame. Its ``location`` attribute must be set.
++
++    Returns
++    -------
++    observed_frame_like : `AltAz` or `HADec`
++        Coordinates realized in the requested observed frame.
++    """
++    if observed_frame.location is None:
++        raise ValueError("Observed frame must have a 'location' set for "
++                         "ITRS -> AltAz / HADec transforms.")
++
++    # Form the topocentric ITRS position: object minus observer location.
++    # We deliberately do *not* synchronize obstimes here: ITRS positions are
++    # treated as fixed to the Earth, so changing obstime does not move them.
++    observer_itrs = observed_frame.location.get_itrs()
++    topocentric_itrs_repr = itrs_coo.cartesian - observer_itrs.cartesian
++
++    # Rotate from topocentric ITRS into the observed frame.
++    mat = _itrs_to_observed_mat(observed_frame)
++    rep = topocentric_itrs_repr.transform(mat)
++
++    return observed_frame.realize_frame(rep)
++
++
++@frame_transform_graph.transform(FunctionTransformWithFiniteDifference, AltAz, ITRS)
++@frame_transform_graph.transform(FunctionTransformWithFiniteDifference, HADec, ITRS)
++def observed_to_itrs(observed_coo, itrs_frame):
++    """
++    Transform from an observed frame (AltAz or HADec) back to geocentric ITRS,
++    staying entirely within ITRS.
++
++    The observed coordinates are interpreted in a purely geometric,
++    topocentric sense with respect to the observer's location.  The resulting
++    ITRS position is treated as time invariant; its ``obstime`` is taken from
++    the output ``itrs_frame``.
++
++    Parameters
++    ----------
++    observed_coo : `~astropy.coordinates.AltAz` or
++        `~astropy.coordinates.HADec`
++        Input coordinates in an observed frame. Its ``location`` attribute must
++        be set.
++    itrs_frame : `~astropy.coordinates.ITRS`
++        Target ITRS frame instance that supplies frame attributes such as
++        ``obstime``.
++
++    Returns
++    -------
++    itrs_like : `ITRS`
++        Coordinates realized in the requested ITRS frame.
++    """
++    if observed_coo.location is None:
++        raise ValueError("Observed coordinate must have a 'location' set for "
++                         "AltAz / HADec -> ITRS transforms.")
++
++    # Rotate from observed coordinates back into the topocentric ITRS frame.
++    mat = _itrs_to_observed_mat(observed_coo)
++    topocentric_itrs_repr = observed_coo.cartesian.transform(matrix_transpose(mat))
++
++    # Add the observer's geocentric ITRS position to get the full ITRS vector.
++    observer_itrs = observed_coo.location.get_itrs()
++    rep = topocentric_itrs_repr + observer_itrs.cartesian
++
++    return itrs_frame.realize_frame(rep)
+diff --git a/pyproject.toml b/pyproject.toml
+index 7a3b85fc92..83f08ed124 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+ [build-system]
+-requires = ["setuptools",
++requires = ["setuptools==68.0.0",
+             "setuptools_scm>=6.2",
+             "wheel",
+             "cython==0.29.30",

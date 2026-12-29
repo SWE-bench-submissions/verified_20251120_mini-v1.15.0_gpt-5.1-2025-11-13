@@ -1,0 +1,49 @@
+diff --git a/astropy/io/fits/card.py b/astropy/io/fits/card.py
+index 118bfced89..5648e14a81 100644
+--- a/astropy/io/fits/card.py
++++ b/astropy/io/fits/card.py
+@@ -1299,13 +1299,30 @@ def _format_value(value):
+ 
+ def _format_float(value):
+     """Format a floating number to make sure it gets the decimal point."""
++
++    # First, try Python's own representation for non-exponential numbers.
++    # Since Python 3.2, repr(float) returns the shortest round-trippable
++    # string for a given float.  Using this when it fits within the FITS
++    # value field (20 characters) avoids unnecessarily long decimal
++    # expansions such as 0.009124999999999999.
++    py_repr = repr(float(value))
++    if "e" not in py_repr and "E" not in py_repr:
++        # Ensure there is always a decimal point for non-exponential values.
++        if "." not in py_repr:
++            py_repr = py_repr + ".0"
++        if len(py_repr) <= 20:
++            return py_repr
++
++    # Fall back to the previous behaviour based on :16G formatting, which
++    # also normalizes exponent formatting and enforces the 20 character
++    # limit of the value field.
+     value_str = f"{value:.16G}"
+     if "." not in value_str and "E" not in value_str:
+         value_str += ".0"
+     elif "E" in value_str:
+-        # On some Windows builds of Python (and possibly other platforms?) the
+-        # exponent is zero-padded out to, it seems, three digits.  Normalize
+-        # the format to pad only to two digits.
++        # On some Windows builds of Python (and possibly other platforms?)
++        # the exponent is zero-padded out to, it seems, three digits.
++        # Normalize the format to pad only to two digits.
+         significand, exponent = value_str.split("E")
+         if exponent[0] in ("+", "-"):
+             sign = exponent[0]
+diff --git a/pyproject.toml b/pyproject.toml
+index 65df5b1b77..d02c4f9eda 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+ [build-system]
+-requires = ["setuptools",
++requires = ["setuptools==68.0.0",
+             "setuptools_scm>=6.2",
+             "wheel",
+             "cython==0.29.30",

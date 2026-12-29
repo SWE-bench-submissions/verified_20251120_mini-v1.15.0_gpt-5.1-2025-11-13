@@ -1,0 +1,71 @@
+diff --git a/django/db/backends/base/creation.py b/django/db/backends/base/creation.py
+index 81cb34bd9f..52e6227c70 100644
+--- a/django/db/backends/base/creation.py
++++ b/django/db/backends/base/creation.py
+@@ -60,27 +60,46 @@ class BaseDatabaseCreation:
+         settings.DATABASES[self.connection.alias]["NAME"] = test_database_name
+         self.connection.settings_dict["NAME"] = test_database_name
+ 
+-        try:
+-            if self.connection.settings_dict['TEST']['MIGRATE'] is False:
+-                # Disable migrations for all apps.
+-                old_migration_modules = settings.MIGRATION_MODULES
+-                settings.MIGRATION_MODULES = {
+-                    app.label: None
+-                    for app in apps.get_app_configs()
+-                }
+-            # We report migrate messages at one level lower than that
+-            # requested. This ensures we don't get flooded with messages during
+-            # testing (unless you really ask to be flooded).
+-            call_command(
+-                'migrate',
+-                verbosity=max(verbosity - 1, 0),
+-                interactive=False,
+-                database=self.connection.alias,
+-                run_syncdb=True,
++        should_migrate = True
++        if settings.DATABASE_ROUTERS:
++            # Only run migrations on this database if at least one model is
++            # allowed to be migrated here according to the routers. This
++            # prevents creating schema (including the django_migrations table)
++            # on databases that are entirely excluded from migrations.
++            should_migrate = any(
++                router.allow_migrate(
++                    self.connection.alias,
++                    app_config.label,
++                    model_name=model._meta.object_name,
++                    model=model,
++                )
++                for app_config in apps.get_app_configs()
++                for model in app_config.get_models()
+             )
+-        finally:
+-            if self.connection.settings_dict['TEST']['MIGRATE'] is False:
+-                settings.MIGRATION_MODULES = old_migration_modules
++        old_migration_modules = None
++        if should_migrate:
++            try:
++                if self.connection.settings_dict['TEST']['MIGRATE'] is False:
++                    # Disable migrations for all apps.
++                    old_migration_modules = settings.MIGRATION_MODULES
++                    settings.MIGRATION_MODULES = {
++                        app.label: None
++                        for app in apps.get_app_configs()
++                    }
++                # We report migrate messages at one level lower than that
++                # requested. This ensures we don't get flooded with messages during
++                # testing (unless you really ask to be flooded).
++                call_command(
++                    'migrate',
++                    verbosity=max(verbosity - 1, 0),
++                    interactive=False,
++                    database=self.connection.alias,
++                    run_syncdb=True,
++                )
++            finally:
++                if old_migration_modules is not None:
++                    settings.MIGRATION_MODULES = old_migration_modules
++
+ 
+         # We then serialize the current state of the database into a string
+         # and store it on the connection. This slightly horrific process is so people

@@ -1,0 +1,40 @@
+diff --git a/django/db/models/fields/json.py b/django/db/models/fields/json.py
+index fafc1beee8..af10001b01 100644
+--- a/django/db/models/fields/json.py
++++ b/django/db/models/fields/json.py
+@@ -423,6 +423,27 @@ class KeyTransformExact(JSONExact):
+         return super().as_sql(compiler, connection)
+ 
+ 
++class KeyTransformIn(lookups.In):
++    def as_sql(self, compiler, connection):
++        from django.core.exceptions import EmptyResultSet
++        from django.utils.datastructures import OrderedSet
++        from django.db.models.sql.where import AND, OR, WhereNode
++        if connection.vendor == "postgresql" or not self.rhs_is_direct_value():
++            return super().as_sql(compiler, connection)
++        try:
++            rhs = OrderedSet(self.rhs)
++            rhs.discard(None)
++        except TypeError:
++            rhs = [r for r in self.rhs if r is not None]
++        if not rhs:
++            raise EmptyResultSet
++        root = WhereNode(connector=OR)
++        exact_lookup = self.lhs.get_lookup("exact")
++        for value in rhs:
++            root.add(exact_lookup(self.lhs, value), AND)
++        return root.as_sql(compiler, connection)
++
++
+ class KeyTransformIExact(CaseInsensitiveMixin, KeyTransformTextLookupMixin, lookups.IExact):
+     pass
+ 
+@@ -480,6 +501,7 @@ class KeyTransformGte(KeyTransformNumericLookupMixin, lookups.GreaterThanOrEqual
+ 
+ 
+ KeyTransform.register_lookup(KeyTransformExact)
++KeyTransform.register_lookup(KeyTransformIn)
+ KeyTransform.register_lookup(KeyTransformIExact)
+ KeyTransform.register_lookup(KeyTransformIsNull)
+ KeyTransform.register_lookup(KeyTransformIContains)

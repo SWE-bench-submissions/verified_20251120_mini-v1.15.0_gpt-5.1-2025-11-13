@@ -1,0 +1,1018 @@
+{
+  "info": {
+    "exit_status": "Submitted",
+    "submission": "diff --git a/astropy/nddata/mixins/ndarithmetic.py b/astropy/nddata/mixins/ndarithmetic.py\nindex 4153dfccb2..e9ffe5eed2 100644\n--- a/astropy/nddata/mixins/ndarithmetic.py\n+++ b/astropy/nddata/mixins/ndarithmetic.py\n@@ -512,19 +512,28 @@ class NDArithmeticMixin:\n             If neither had a mask ``None`` is returned. Otherwise\n             ``handle_mask`` must create (and copy) the returned mask.\n         \"\"\"\n-        # If only one mask is present we need not bother about any type checks\n-        if (\n-            self.mask is None and operand is not None and operand.mask is None\n-        ) or handle_mask is None:\n+        # If mask handling is disabled entirely, always return no mask.\n+        if handle_mask is None:\n             return None\n-        elif self.mask is None and operand is not None:\n-            # Make a copy so there is no reference in the result.\n-            return deepcopy(operand.mask)\n-        elif operand is None:\n-            return deepcopy(self.mask)\n-        else:\n-            # Now lets calculate the resulting mask (operation enforces copy)\n-            return handle_mask(self.mask, operand.mask, **kwds)\n+\n+        # Determine the masks on both operands (operand can be None for\n+        # collapse operations).\n+        self_mask = getattr(self, \"mask\", None)\n+        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n+\n+        # If neither operand has a mask, there is nothing to propagate.\n+        if self_mask is None and other_mask is None:\n+            return None\n+\n+        # If exactly one mask is present, just copy that mask over.\n+        if self_mask is None:\n+            return deepcopy(other_mask)\n+        if other_mask is None:\n+            return deepcopy(self_mask)\n+\n+        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n+        # or np.bitwise_or), which is responsible for creating a new mask.\n+        return handle_mask(self_mask, other_mask, **kwds)\n \n     def _arithmetic_wcs(self, operation, operand, compare_wcs, **kwds):\n         \"\"\"\ndiff --git a/pyproject.toml b/pyproject.toml\nindex 15bb49f22b..dc9c3c5f37 100644\n--- a/pyproject.toml\n+++ b/pyproject.toml\n@@ -1,5 +1,5 @@\n [build-system]\n-requires = [\"setuptools\",\n+requires = [\"setuptools==68.0.0\",\n             \"setuptools_scm>=6.2\",\n             \"cython==0.29.34\",\n             \"oldest-supported-numpy\",\n",
+    "model_stats": {
+      "instance_cost": 0.23328375000000004,
+      "api_calls": 19
+    },
+    "mini_version": "1.16.0",
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact multiple times with a computer shell to solve programming tasks.\nYour response must contain exactly ONE bash code block with ONE command (or commands connected with && or ||).\n\nInclude a THOUGHT section before your command where you explain your reasoning process.\nFormat your response as shown in <format_example>.\n\n<format_example>\nTHOUGHT: Your reasoning and analysis here\n\n```bash\nyour_command_here\n```\n</format_example>\n\nFailure to follow these rules will cause your response to be rejected.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n\nIMPORTANT: This is an interactive process where you will think and issue ONE command, see its result, then think and issue your next command.\n\nFor each response:\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide exactly ONE bash command to execute\n\n## Important Boundaries\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\nYou are operating in an environment where\n1. You write a single command\n2. The system executes that command in a subshell\n3. You see the result\n4. You write your next command\n\nEach response should include:\n1. A **THOUGHT** section where you explain your reasoning and plan\n2. A single bash code block with your command\n\nFormat your responses like this:\n\n<format_example>\nTHOUGHT: Here I explain my reasoning process, analysis of the current situation,\nand what I'm trying to accomplish with the command below.\n\n```bash\nyour_command_here\n```\n</format_example>\n\nCommands must be specified in a single bash code block:\n\n```bash\nyour_command_here\n```\n\n**CRITICAL REQUIREMENTS:**\n- Your response SHOULD include a THOUGHT section explaining your reasoning\n- Your response MUST include EXACTLY ONE bash code block\n- This bash block MUST contain EXACTLY ONE command (or a set of commands connected with && or ||)\n- If you include zero or multiple bash blocks, or no command at all, YOUR RESPONSE WILL FAIL\n- Do NOT try to run multiple independent commands in separate blocks in one response\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nTHOUGHT: I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n```bash\nls -la\n```\n</example_response>\n\nExample of an INCORRECT response:\n<example_response>\nTHOUGHT: I need to examine the codebase and then look at a specific file. I'll run multiple commands to do this.\n\n```bash\nls -la\n```\n\nNow I'll read the file:\n\n```bash\ncat file.txt\n```\n</example_response>\n\nIf you need to run multiple commands, either:\n1. Combine them in one block using && or ||\n```bash\ncommand1 && command2 || echo \"Error occurred\"\n```\n\n2. Wait for the first command to complete, see its output, then issue the next command in your following response.\n\n## Environment Details\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- If a command isn't available, you can install it\n\n## Useful Command Examples\n\n### Create a new file:\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:\n```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n```bash\nanything\n```\n\n## Submission\nWhen you've completed your work (reading, editing, testing), and cannot make further progress\nissue exactly the following command:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```\n\nThis command will submit your work.\nYou cannot continue working (reading, editing, testing) in any way on this task after submitting.\n</instructions>\n",
+        "timeout_template": "The last command <command>{{action['action']}}</command> timed out and has been killed.\nThe output of the command was:\n <output>\n{{output}}\n</output>\nPlease try another command and make sure to avoid those requiring interactive input.",
+        "format_error_template": "Please always provide EXACTLY ONE action in triple backticks, found {{actions|length}} actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n",
+        "action_observation_template": "<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "action_regex": "```bash\\s*\\n(.*?)\\n```",
+        "step_limit": 250,
+        "cost_limit": 3.0
+      },
+      "model": {
+        "model_name": "@openai/gpt-5.1",
+        "model_kwargs": {
+          "reasoning_effort": "medium",
+          "verbosity": "medium"
+        },
+        "litellm_model_registry": "/home/klieret/litellm_model_registry.json",
+        "litellm_model_name_override": "",
+        "set_cache_control": null,
+        "cost_tracking": "default"
+      },
+      "environment": {
+        "image": "docker.io/swebench/sweb.eval.x86_64.astropy_1776_astropy-14995:latest",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 60,
+        "executable": "docker",
+        "run_args": [
+          "--rm"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120
+      },
+      "agent_type": "minisweagent.run.extra.swebench.ProgressTrackingAgent",
+      "model_type": "minisweagent.models.portkey_model.PortkeyModel",
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact multiple times with a computer shell to solve programming tasks.\nYour response must contain exactly ONE bash code block with ONE command (or commands connected with && or ||).\n\nInclude a THOUGHT section before your command where you explain your reasoning process.\nFormat your response as shown in <format_example>.\n\n<format_example>\nTHOUGHT: Your reasoning and analysis here\n\n```bash\nyour_command_here\n```\n</format_example>\n\nFailure to follow these rules will cause your response to be rejected."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nIn v5.3, NDDataRef mask propagation fails when one of the operand does not have a mask\n### Description\n\nThis applies to v5.3. \r\n\r\nIt looks like when one of the operand does not have a mask, the mask propagation when doing arithmetic, in particular with `handle_mask=np.bitwise_or` fails.  This is not a problem in v5.2.\r\n\r\nI don't know enough about how all that works, but it seems from the error that the operand without a mask is set as a mask of None's and then the bitwise_or tries to operate on an integer and a None and fails.\n\n### Expected behavior\n\nWhen one of the operand does not have mask, the mask that exists should just be copied over to the output.  Or whatever was done in that situation in v5.2 where there's no problem.\n\n### How to Reproduce\n\nThis is with v5.3.   With v5.2, there are no errors.\r\n\r\n```\r\n>>> import numpy as np\r\n>>> from astropy.nddata import NDDataRef\r\n\r\n>>> array = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]])\r\n>>> mask = np.array([[0, 1, 64], [8, 0, 1], [2, 1, 0]])\r\n\r\n>>> nref_nomask = NDDataRef(array)\r\n>>> nref_mask = NDDataRef(array, mask=mask)\r\n\r\n# multiply no mask by constant (no mask * no mask)\r\n>>> nref_nomask.multiply(1., handle_mask=np.bitwise_or).mask   # returns nothing, no mask,  OK\r\n\r\n# multiply no mask by itself (no mask * no mask)\r\n>>> nref_nomask.multiply(nref_nomask, handle_mask=np.bitwise_or).mask # return nothing, no mask, OK\r\n\r\n# multiply mask by constant (mask * no mask)\r\n>>> nref_mask.multiply(1., handle_mask=np.bitwise_or).mask\r\n...\r\nTypeError: unsupported operand type(s) for |: 'int' and 'NoneType'\r\n\r\n# multiply mask by itself (mask * mask)\r\n>>> nref_mask.multiply(nref_mask, handle_mask=np.bitwise_or).mask\r\narray([[ 0,  1, 64],\r\n       [ 8,  0,  1],\r\n       [ 2,  1,  0]])\r\n\r\n# multiply mask by no mask (mask * no mask)\r\n>>> nref_mask.multiply(nref_nomask, handle_mask=np.bitwise_or).mask\r\n...\r\nTypeError: unsupported operand type(s) for |: 'int' and 'NoneType'\r\n```\r\n\n\n### Versions\n\n>>> import sys; print(\"Python\", sys.version)\r\nPython 3.10.11 | packaged by conda-forge | (main, May 10 2023, 19:07:22) [Clang 14.0.6 ]\r\n>>> import astropy; print(\"astropy\", astropy.__version__)\r\nastropy 5.3\r\n>>> import numpy; print(\"Numpy\", numpy.__version__)\r\nNumpy 1.24.3\r\n>>> import erfa; print(\"pyerfa\", erfa.__version__)\r\npyerfa 2.0.0.3\r\n>>> import scipy; print(\"Scipy\", scipy.__version__)\r\nScipy 1.10.1\r\n>>> import matplotlib; print(\"Matplotlib\", matplotlib.__version__)\r\nMatplotlib 3.7.1\r\n\n\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n\nIMPORTANT: This is an interactive process where you will think and issue ONE command, see its result, then think and issue your next command.\n\nFor each response:\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide exactly ONE bash command to execute\n\n## Important Boundaries\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\nYou are operating in an environment where\n1. You write a single command\n2. The system executes that command in a subshell\n3. You see the result\n4. You write your next command\n\nEach response should include:\n1. A **THOUGHT** section where you explain your reasoning and plan\n2. A single bash code block with your command\n\nFormat your responses like this:\n\n<format_example>\nTHOUGHT: Here I explain my reasoning process, analysis of the current situation,\nand what I'm trying to accomplish with the command below.\n\n```bash\nyour_command_here\n```\n</format_example>\n\nCommands must be specified in a single bash code block:\n\n```bash\nyour_command_here\n```\n\n**CRITICAL REQUIREMENTS:**\n- Your response SHOULD include a THOUGHT section explaining your reasoning\n- Your response MUST include EXACTLY ONE bash code block\n- This bash block MUST contain EXACTLY ONE command (or a set of commands connected with && or ||)\n- If you include zero or multiple bash blocks, or no command at all, YOUR RESPONSE WILL FAIL\n- Do NOT try to run multiple independent commands in separate blocks in one response\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nTHOUGHT: I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n```bash\nls -la\n```\n</example_response>\n\nExample of an INCORRECT response:\n<example_response>\nTHOUGHT: I need to examine the codebase and then look at a specific file. I'll run multiple commands to do this.\n\n```bash\nls -la\n```\n\nNow I'll read the file:\n\n```bash\ncat file.txt\n```\n</example_response>\n\nIf you need to run multiple commands, either:\n1. Combine them in one block using && or ||\n```bash\ncommand1 && command2 || echo \"Error occurred\"\n```\n\n2. Wait for the first command to complete, see its output, then issue the next command in your following response.\n\n## Environment Details\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- If a command isn't available, you can install it\n\n## Useful Command Examples\n\n### Create a new file:\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:\n```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n```bash\nanything\n```\n\n## Submission\nWhen you've completed your work (reading, editing, testing), and cannot make further progress\nissue exactly the following command:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```\n\nThis command will submit your work.\nYou cannot continue working (reading, editing, testing) in any way on this task after submitting.\n</instructions>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to inspect the repository structure under /testbed to locate the NDDataRef implementation and any mask-handling logic relevant to the regression described. First step is to list files/directories.\n\n```bash\ncd /testbed && ls -R\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfImLS4yejXAN4cXYYHc34sERLor8",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to inspect the repository structure under /testbed to locate the NDDataRef implementation and any mask-handling logic relevant to the regression described. First step is to list files/directories.\n\n```bash\ncd /testbed && ls -R\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959669,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 1934,
+            "completion_tokens": 71,
+            "total_tokens": 2005,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 6,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0031275000000000005
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\n.:\nCHANGES.rst\nCITATION\nCODE_OF_CONDUCT.md\nCONTRIBUTING.md\nGOVERNANCE.md\nLICENSE.rst\nMANIFEST.in\nREADME.rst\nastropy\nastropy.egg-info\ncextern\ncodecov.yml\nconftest.py\ndocs\nexamples\nlicenses\npyproject.toml\nsetup.cfg\nsetup.py\ntox.ini\n\n./astropy:\nCITATION\n__init__.py\n_compiler.c\n_dev\n_version.py\ncompiler_version.cpython-39-x86_64-linux-gnu.so\nconfig\nconftest.py\nconstants\nconvolution\ncoordinates\ncosmology\nextern\nio\nlogger.py\nmodeling\nnddata\nsamp\nstats\ntable\ntests\ntime\ntimeseries\nuncertainty\nunits\nutils\nversion.py\nvisualization\nwcs\n\n./astropy/_dev:\n__init__.py\nscm_version.py\n\n./astropy/config:\n__init__.py\nconfiguration.py\npaths.py\ntests\n\n./astropy/config/tests:\n__init__.py\ndata\ntest_configs.py\n\n./astropy/config/tests/data:\nalias.cfg\ndeprecated.cfg\nempty.cfg\nnot_empty.cfg\n\n./astropy/constants:\n__init__.py\nastropyconst13.py\nastropyconst20.py\nastropyconst40.py\ncgs.py\ncodata2010.py\ncodata2014.py\ncodata2018.py\nconfig.py\nconstant.py\niau2012.py\niau2015.py\nsi.py\ntests\nutils.py\n\n./astropy/constants/tests:\n__init__.py\ntest_constant.py\ntest_pickle.py\ntest_prior_version.py\ntest_sciencestate.py\n\n./astropy/convolution:\n__init__.py\n__pycache__\n_convolve.c\n_convolve.cpython-39-x86_64-linux-gnu.so\n_convolve.pyx\nconvolve.py\ncore.py\nkernels.py\nsetup_package.py\nsrc\ntests\nutils.py\n\n./astropy/convolution/__pycache__:\nsetup_package.cpython-39.pyc\n\n./astropy/convolution/src:\nconvolve.c\nconvolve.h\n\n./astropy/convolution/tests:\n__init__.py\ntest_convolve.py\ntest_convolve_fft.py\ntest_convolve_kernels.py\ntest_convolve_models.py\ntest_convolve_nddata.py\ntest_convolve_speeds.py\ntest_discretize.py\ntest_kernel_class.py\ntest_pickle.py\n\n./astropy/coordinates:\n__init__.py\nangle_formats.py\nangle_lextab.py\nangle_parsetab.py\nangle_utilities.py\nangles.py\nattributes.py\nbaseframe.py\nbuiltin_frames\ncalculation.py\ndata\ndistances.py\nearth.py\nearth_orientation.py\nerfa_astrom.py\nerrors.py\nfuncs.py\njparser.py\nmatching.py\nmatrix_utilities.py\nname_resolve.py\npolarization.py\nrepresentation\nsites.py\nsky_coordinate.py\nsky_coordinate_parsers.py\nsolar_system.py\nspectral_coordinate.py\nspectral_quantity.py\ntests\ntransformations.py\n\n./astropy/coordinates/builtin_frames:\n__init__.py\naltaz.py\nbaseradec.py\ncirs.py\ncirs_observed_transforms.py\necliptic.py\necliptic_transforms.py\nequatorial.py\nfk4.py\nfk4_fk5_transforms.py\nfk5.py\ngalactic.py\ngalactic_transforms.py\ngalactocentric.py\ngcrs.py\nhadec.py\nhcrs.py\nicrs.py\nicrs_cirs_transforms.py\nicrs_fk5_transforms.py\nicrs_observed_transforms.py\nintermediate_rotation_transforms.py\nitrs.py\nitrs_observed_transforms.py\nlsr.py\nskyoffset.py\nsupergalactic.py\nsupergalactic_transforms.py\nutils.py\n\n./astropy/coordinates/data:\nconstellation_data_roman87.dat\nconstellation_names.dat\nsites.json\n\n./astropy/coordinates/representation:\n__init__.py\nbase.py\ncartesian.py\ncylindrical.py\ngeodetic.py\nspherical.py\n\n./astropy/coordinates/tests:\n__init__.py\naccuracy\ndata\nhelper.py\ntest_angle_generators.py\ntest_angles.py\ntest_angular_separation.py\ntest_api_ape5.py\ntest_arrays.py\ntest_atc_replacements.py\ntest_celestial_transformations.py\ntest_distance.py\ntest_earth.py\ntest_earth_orientation.py\ntest_erfa_astrom.py\ntest_finite_difference_velocities.py\ntest_formatting.py\ntest_frames.py\ntest_frames_with_velocity.py\ntest_funcs.py\ntest_geodetic_representations.py\ntest_iau_fullstack.py\ntest_icrs_observed_transformations.py\ntest_intermediate_transformations.py\ntest_matching.py\ntest_matrix_utilities.py\ntest_name_resolve.py\ntest_pickle.py\ntest_polarization.py\ntest_regression.py\ntest_representation.py\ntest_representation_arithmetic.py\ntest_representation_methods.py\ntest_shape_manipulation.py\ntest_sites.py\ntest_sky_coord.py\ntest_sky_coord_velocities.py\ntest_skyoffset_transformations.py\ntest_solar_system.py\ntest_spectral_coordinate.py\ntest_spectral_quantity.py\ntest_transformations.py\ntest_unit_representation.py\ntest_utils.py\ntest_velocity_corrs.py\n\n./astropy/coordinates/tests/accuracy:\n__init__.py\ndata\ngenerate_ref_ast.py\ngenerate_spectralcoord_ref.py\ntest_altaz_icrs.py\ntest_ecliptic.py\ntest_fk4_no_e_fk4.py\ntest_fk4_no_e_fk5.py\ntest_galactic_fk4.py\ntest_icrs_fk5.py\n\n./astropy/coordinates/tests/accuracy/data:\nfk4_no_e_fk4.csv\nfk4_no_e_fk5.csv\ngalactic_fk4.csv\nicrs_fk5.csv\nrv.ecsv\n\n./astropy/coordinates/tests/data:\nbarycorr_bvcs.dat\nbarycorr_bvcs_withvels.dat\njpl_moon.dat\n\n./astropy/cosmology:\n__init__.py\n_io\nconnect.py\ncore.py\ndata\nflrw\nfuncs\nparameter\nparameters.py\nrealizations.py\ntests\nunits.py\nutils.py\n\n./astropy/cosmology/_io:\n__init__.py\ncosmology.py\necsv.py\nhtml.py\nlatex.py\nmapping.py\nmodel.py\nrow.py\ntable.py\ntests\nutils.py\nyaml.py\n\n./astropy/cosmology/_io/tests:\n__init__.py\nbase.py\ntest_.py\ntest_cosmology.py\ntest_ecsv.py\ntest_html.py\ntest_json.py\ntest_latex.py\ntest_mapping.py\ntest_model.py\ntest_row.py\ntest_table.py\ntest_yaml.py\n\n./astropy/cosmology/data:\nPlanck13.ecsv\nPlanck15.ecsv\nPlanck18.ecsv\nWMAP1.ecsv\nWMAP3.ecsv\nWMAP5.ecsv\nWMAP7.ecsv\nWMAP9.ecsv\n\n./astropy/cosmology/flrw:\n__init__.py\nbase.py\nlambdacdm.py\nscalar_inv_efuncs.c\nscalar_inv_efuncs.cpython-39-x86_64-linux-g\n</output_head>\n<elided_chars>\n25582 characters elided\n</elided_chars>\n<output_tail>\nion.rst\ncommon_errors.rst\ndefinitions.rst\nformatting.rst\nframes.rst\ngalactocentric.rst\nindex.rst\ninplace.rst\nmatchsep.rst\nperformance.inc.rst\nremote_methods.rst\nrepresentations.rst\nsatellites.rst\nskycoord.rst\nsolarsystem.rst\nspectralcoord.rst\nstokescoord.rst\ntransforming.rst\nvelocities.rst\n\n./docs/cosmology:\ndev.rst\nindex.rst\nio.rst\nunits.rst\n\n./docs/development:\nastropy-package-template.rst\nbuilding.rst\nccython.rst\ncodeguide.rst\ncodeguide_emacs.rst\ndocguide.rst\nindex.rst\nreleasing.rst\nscripts.rst\nstyle-guide.rst\ntestguide.rst\ntesthelpers.rst\nvision.rst\nwhen_to_rebase.rst\nworkflow\n\n./docs/development/workflow:\nadditional_git_topics.rst\nbranch_dropdown.png\ndevelopment_workflow.rst\nforking_button.png\nget_devel_version.rst\ngit_edit_workflow_examples.rst\ngit_links.inc\ngit_resources.rst\nlinks.inc\nmaintainer_workflow.rst\npull_button.png\nthis_project.inc\nvirtual_pythons.rst\nworked_example_switch_branch.png\n\n./docs/io:\nascii\nfits\nmisc.rst\nregistry.rst\nunified.rst\nvotable\n\n./docs/io/ascii:\nbase_classes.rst\necsv.rst\nextension_classes.rst\nfast_ascii_io.rst\nfixed_width_gallery.rst\nindex.rst\nperformance.inc.rst\nread.rst\nreferences.txt\ntoc.txt\nwrite.rst\n\n./docs/io/fits:\napi\nappendix\nindex.rst\nperformance.inc.rst\nusage\n\n./docs/io/fits/api:\ncards.rst\ndiff.rst\nfiles.rst\nhdulists.rst\nhdus.rst\nheaders.rst\nimages.rst\ntables.rst\ntiled_compression.rst\nverification.rst\n\n./docs/io/fits/appendix:\nfaq.rst\nheader_transition.rst\nhistory.rst\n\n./docs/io/fits/usage:\ncloud.rst\nheaders.rst\nimage.rst\nmisc.rst\nscripts.rst\ntable.rst\nunfamiliar.rst\nverification.rst\n\n./docs/io/votable:\napi_exceptions.rst\nindex.rst\nperformance.inc.rst\nreferences.txt\n\n./docs/modeling:\nadd-units.rst\ncompound-models.rst\nexample-fitting-constraints.rst\nexample-fitting-line.rst\nexample-fitting-model-sets.rst\nfitting.rst\nindex.rst\njointfitter.rst\nlinks.inc\nmodels.rst\nnew-fitter.rst\nnew-model.rst\nparameters.rst\nperformance.rst\nphysical_models.rst\npolynomial_models.rst\npowerlaw_models.rst\npredef_models1D.rst\npredef_models2D.rst\nreference_api.rst\nspline_models.rst\nunits.rst\n\n./docs/nddata:\nbitmask.rst\nccddata.rst\ndecorator.rst\nexamples\nindex.rst\nmixins\nnddata.rst\nperformance.inc.rst\nsubclassing.rst\nutils.rst\n\n./docs/nddata/examples:\ncutout2d_tofits.py\n\n./docs/nddata/mixins:\nindex.rst\nndarithmetic.rst\nndio.rst\nndslicing.rst\n\n./docs/samp:\nadvanced_embed_samp_hub.rst\nexample_clients.rst\nexample_hub.rst\nexample_table_image.rst\nindex.rst\nperformance.inc.rst\n\n./docs/stats:\ncirc.rst\nindex.rst\nperformance.inc.rst\nripley.rst\nrobust.rst\n\n./docs/table:\naccess_table.rst\nconstruct_table.rst\nimplementation_details.rst\nindex.rst\nindexing.rst\nio.rst\nmasking.rst\nmixin_columns.rst\nmodify_table.rst\noperations.rst\npandas.rst\nperformance.inc.rst\ntable_architecture.png\ntable_repr_html.png\ntable_row.png\ntable_show_in_nb.png\n\n./docs/time:\nindex.rst\nperformance.inc.rst\ntime_scale_conversion.odg\ntime_scale_conversion.png\n\n./docs/timeseries:\nanalysis.rst\nbinned.csv\nbls.rst\ndata_access.rst\nindex.rst\ninitializing.rst\nio.rst\nlombscargle.rst\nlombscarglemb.rst\nmasking.rst\npandas.rst\nsampled.csv\ntimes.rst\n\n./docs/uncertainty:\nindex.rst\nperformance.inc.rst\n\n./docs/units:\ncombining_and_defining.rst\nconstants_versions.rst\nconversion.rst\ndecomposing_and_composing.rst\nequivalencies.rst\nformat.rst\nindex.rst\nlogarithmic_units.rst\nperformance.inc.rst\nphysical_types.rst\nquantity.rst\nstandard_units.rst\nstructured_units.rst\ntype_hints.rst\n\n./docs/utils:\ndata.rst\niers.rst\nindex.rst\nmasked\n\n./docs/utils/masked:\nindex.rst\n\n./docs/visualization:\nhistogram.rst\nindex.rst\nmatplotlib_integration.rst\nnormalization.rst\nperformance.inc.rst\nrgb.rst\nwcsaxes\n\n./docs/visualization/wcsaxes:\ncontrolling_axes.rst\ncustom_frames.rst\ngeneric_transforms.rst\nimages_contours.rst\nindex.rst\ninitializing_axes.rst\noverlaying_coordinate_systems.rst\noverlays.rst\nslicing_datacubes.rst\nticks_labels_grid.rst\n\n./docs/wcs:\nexample_create_imaging.rst\nexample_cube_wcs.rst\nexamples\nhistory.rst\nindex.rst\nlegacy_interface.rst\nloading_from_fits.rst\nnote_sip.rst\nperformance.inc.rst\nreference_api.rst\nreferences.rst\nreferences.txt\nrelax.rst\nsupported_projections.rst\nvalidation.rst\nwcsapi.rst\nwcstools.rst\n\n./docs/wcs/examples:\ncube_wcs.py\nfrom_file.py\nprogrammatic.py\n\n./docs/whatsnew:\n0.1.rst\n0.2.rst\n0.3.rst\n0.4.rst\n1.0.rst\n1.1.rst\n1.2.rst\n1.3.rst\n2.0.rst\n3.0.rst\n3.1.rst\n3.2.rst\n4.0.rst\n4.1.rst\n4.2.rst\n4.3.rst\n5.0.rst\n5.1.rst\n5.2.rst\n5.3.rst\n6.0.rst\nindex.rst\n\n./examples:\nREADME.rst\ncoordinates\nio\ntemplate\n\n./examples/coordinates:\nREADME.txt\nplot_galactocentric-frame.py\nplot_obs-planning.py\nplot_sgr-coordinate-frame.py\nrv-to-gsr.py\n\n./examples/io:\nHs-2009-14-a-web.jpg\nREADME.txt\ncreate-mef.py\nfits-tables.py\nmodify-fits-header.py\nplot_fits-image.py\nskip_create-large-fits.py\nsplit-jpeg-to-fits.py\n\n./examples/template:\nexample-template.py\n\n./licenses:\nAURA_LICENSE.rst\nCONFIGOBJ_LICENSE.rst\nDATATABLES_LICENSE.rst\nERFA.rst\nEXPAT_LICENSE.rst\nGATSPY_LICENSE.rst\nJQUERY_LICENSE.rst\nNUMPY_LICENSE.rst\nPLY_LICENSE.rst\nPYFITS.rst\nPYTHON.rst\nREADME.rst\nWCSLIB_LICENSE.rst\n\n</output_tail>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to locate the NDDataRef implementation and nearby arithmetic/mask handling utilities to understand where mask propagation is implemented and how v5.3 differs. I'll inspect the nddata package directory.\n\n```bash\ncd /testbed && ls -R astropy/nddata\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfImNJSsAmHZwL0jtPyLJJ1TlN34U",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to locate the NDDataRef implementation and nearby arithmetic/mask handling utilities to understand where mask propagation is implemented and how v5.3 differs. I'll inspect the nddata package directory.\n\n```bash\ncd /testbed && ls -R astropy/nddata\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959671,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 5359,
+            "completion_tokens": 90,
+            "total_tokens": 5449,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 20,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 1920
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.00543875
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\nastropy/nddata:\n__init__.py\n_testing.py\nbitmask.py\nblocks.py\nccddata.py\ncompat.py\ndecorators.py\nflag_collection.py\nmixins\nnddata.py\nnddata_base.py\nnddata_withmixins.py\nnduncertainty.py\ntests\nutils.py\n\nastropy/nddata/mixins:\n__init__.py\nndarithmetic.py\nndio.py\nndslicing.py\ntests\n\nastropy/nddata/mixins/tests:\n__init__.py\ntest_ndarithmetic.py\ntest_ndio.py\ntest_ndslicing.py\n\nastropy/nddata/tests:\n__init__.py\ndata\ntest_bitmask.py\ntest_blocks.py\ntest_ccddata.py\ntest_compat.py\ntest_decorators.py\ntest_flag_collection.py\ntest_nddata.py\ntest_nddata_base.py\ntest_nduncertainty.py\ntest_utils.py\n\nastropy/nddata/tests/data:\nsip-wcs.fits\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The bug is in NDDataRef\u2019s arithmetic/mask propagation, which is probably implemented in the ndarithmetic mixin or nddata.py itself. I\u2019ll inspect those files to find where `handle_mask` and mask combination logic are handled.\n\n```bash\ncd /testbed && sed -n '1,260p' astropy/nddata/mixins/ndarithmetic.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfImP4sBLsFpW2T2GkA2rUB9h6qCb",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The bug is in NDDataRef\u2019s arithmetic/mask propagation, which is probably implemented in the ndarithmetic mixin or nddata.py itself. I\u2019ll inspect those files to find where `handle_mask` and mask combination logic are handled.\n\n```bash\ncd /testbed && sed -n '1,260p' astropy/nddata/mixins/ndarithmetic.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959673,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 5652,
+            "completion_tokens": 119,
+            "total_tokens": 5771,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 26,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.008255000000000002
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\n# Licensed under a 3-clause BSD style license - see LICENSE.rst\n# This module implements the Arithmetic mixin to the NDData class.\n\nimport warnings\nfrom copy import deepcopy\n\nimport numpy as np\n\nfrom astropy.nddata.nduncertainty import NDUncertainty\nfrom astropy.units import dimensionless_unscaled\nfrom astropy.utils import format_doc, sharedmethod\nfrom astropy.utils.exceptions import AstropyUserWarning\nfrom astropy.utils.masked import Masked\n\n__all__ = [\"NDArithmeticMixin\"]\n\n# Global so it doesn't pollute the class dict unnecessarily:\n\n# Docstring templates for add, subtract, multiply, divide methods.\n_arit_doc = \"\"\"\n    Performs {name} by evaluating ``self`` {op} ``operand``.\n\n    Parameters\n    ----------\n    operand, operand2 : `NDData`-like instance\n        If ``operand2`` is ``None`` or not given it will perform the operation\n        ``self`` {op} ``operand``.\n        If ``operand2`` is given it will perform ``operand`` {op} ``operand2``.\n        If the method was called on a class rather than on the instance\n        ``operand2`` must be given.\n\n    propagate_uncertainties : `bool` or ``None``, optional\n        If ``None`` the result will have no uncertainty. If ``False`` the\n        result will have a copied version of the first operand that has an\n        uncertainty. If ``True`` the result will have a correctly propagated\n        uncertainty from the uncertainties of the operands but this assumes\n        that the uncertainties are `NDUncertainty`-like. Default is ``True``.\n\n        .. versionchanged:: 1.2\n            This parameter must be given as keyword-parameter. Using it as\n            positional parameter is deprecated.\n            ``None`` was added as valid parameter value.\n\n    handle_mask : callable, ``'first_found'`` or ``None``, optional\n        If ``None`` the result will have no mask. If ``'first_found'`` the\n        result will have a copied version of the first operand that has a\n        mask). If it is a callable then the specified callable must\n        create the results ``mask`` and if necessary provide a copy.\n        Default is `numpy.logical_or`.\n\n        .. versionadded:: 1.2\n\n    handle_meta : callable, ``'first_found'`` or ``None``, optional\n        If ``None`` the result will have no meta. If ``'first_found'`` the\n        result will have a copied version of the first operand that has a\n        (not empty) meta. If it is a callable then the specified callable must\n        create the results ``meta`` and if necessary provide a copy.\n        Default is ``None``.\n\n        .. versionadded:: 1.2\n\n    compare_wcs : callable, ``'first_found'`` or ``None``, optional\n        If ``None`` the result will have no wcs and no comparison between\n        the wcs of the operands is made. If ``'first_found'`` the\n        result will have a copied version of the first operand that has a\n        wcs. If it is a callable then the specified callable must\n        compare the ``wcs``. The resulting ``wcs`` will be like if ``False``\n        was given otherwise it raises a ``ValueError`` if the comparison was\n        not successful. Default is ``'first_found'``.\n\n        .. versionadded:: 1.2\n\n    uncertainty_correlation : number or `~numpy.ndarray`, optional\n        The correlation between the two operands is used for correct error\n        propagation for correlated data as given in:\n        https://en.wikipedia.org/wiki/Propagation_of_uncertainty#Example_formulas\n        Default is 0.\n\n        .. versionadded:: 1.2\n\n\n    kwargs :\n        Any other parameter that should be passed to the callables used.\n\n    Returns\n    -------\n    result : `~astropy.nddata.NDData`-like\n        The resulting dataset\n\n    Notes\n    -----\n    If a ``callable`` is used for ``mask``, ``wcs`` or ``meta`` the\n    callable must accept the corresponding attributes as first two\n    parameters. If the callable also needs additional parameters these can be\n    defined as ``kwargs`` and must start with ``\"wcs_\"`` (for wcs callable) or\n    ``\"meta_\"`` (for meta callable). This startstring is removed before the\n    callable is called.\n\n    ``\"first_found\"`` can also be abbreviated with ``\"ff\"``.\n    \"\"\"\n\n\nclass NDArithmeticMixin:\n    \"\"\"\n    Mixin class to add arithmetic to an NDData object.\n\n    When subclassing, be sure to list the superclasses in the correct order\n    so that the subclass sees NDData as the main superclass. See\n    `~astropy.nddata.NDDataArray` for an example.\n\n    Notes\n    -----\n    This class only aims at covering the most common cases so there are certain\n    restrictions on the saved attributes::\n\n        - ``uncertainty`` : has to be something that has a `NDUncertainty`-like\n          interface for uncertainty propagation\n        - ``mask`` : has to be something that can be used by a bitwise ``or``\n          operation.\n        - ``wcs`` : has to implement a way of comparing with ``=`` to allow\n          the operation.\n\n    But there is a workaround that allows to disable handling a specific\n    attribute\n</output_head>\n<elided_chars>\n134 characters elided\n</elided_chars>\n<output_tail>\n for uncertainties not representing an `NDUncertainty`-like\n    interface you can alter the ``propagate_uncertainties`` parameter in\n    :meth:`NDArithmeticMixin.add`. ``None`` means that the result will have no\n    uncertainty, ``False`` means it takes the uncertainty of the first operand\n    (if this does not exist from the second operand) as the result's\n    uncertainty. This behavior is also explained in the docstring for the\n    different arithmetic operations.\n\n    Decomposing the units is not attempted, mainly due to the internal mechanics\n    of `~astropy.units.Quantity`, so the resulting data might have units like\n    ``km/m`` if you divided for example 100km by 5m. So this Mixin has adopted\n    this behavior.\n\n    Examples\n    --------\n    Using this Mixin with `~astropy.nddata.NDData`:\n\n        >>> from astropy.nddata import NDData, NDArithmeticMixin\n        >>> class NDDataWithMath(NDArithmeticMixin, NDData):\n        ...     pass\n\n    Using it with one operand on an instance::\n\n        >>> ndd = NDDataWithMath(100)\n        >>> ndd.add(20)\n        NDDataWithMath(120)\n\n    Using it with two operand on an instance::\n\n        >>> ndd = NDDataWithMath(-4)\n        >>> ndd.divide(1, ndd)\n        NDDataWithMath(-0.25)\n\n    Using it as classmethod requires two operands::\n\n        >>> NDDataWithMath.subtract(5, 4)\n        NDDataWithMath(1)\n\n    \"\"\"\n\n    def _arithmetic(\n        self,\n        operation,\n        operand,\n        propagate_uncertainties=True,\n        handle_mask=np.logical_or,\n        handle_meta=None,\n        uncertainty_correlation=0,\n        compare_wcs=\"first_found\",\n        operation_ignores_mask=False,\n        axis=None,\n        **kwds,\n    ):\n        \"\"\"\n        Base method which calculates the result of the arithmetic operation.\n\n        This method determines the result of the arithmetic operation on the\n        ``data`` including their units and then forwards to other methods\n        to calculate the other properties for the result (like uncertainty).\n\n        Parameters\n        ----------\n        operation : callable\n            The operation that is performed on the `NDData`. Supported are\n            `numpy.add`, `numpy.subtract`, `numpy.multiply` and\n            `numpy.true_divide`.\n\n        operand : same type (class) as self\n            see :meth:`NDArithmeticMixin.add`\n\n        propagate_uncertainties : `bool` or ``None``, optional\n            see :meth:`NDArithmeticMixin.add`\n\n        handle_mask : callable, ``'first_found'`` or ``None``, optional\n            see :meth:`NDArithmeticMixin.add`\n\n        handle_meta : callable, ``'first_found'`` or ``None``, optional\n            see :meth:`NDArithmeticMixin.add`\n\n        compare_wcs : callable, ``'first_found'`` or ``None``, optional\n            see :meth:`NDArithmeticMixin.add`\n\n        uncertainty_correlation : ``Number`` or `~numpy.ndarray`, optional\n            see :meth:`NDArithmeticMixin.add`\n\n        operation_ignores_mask : bool, optional\n            When True, masked values will be excluded from operations;\n            otherwise the operation will be performed on all values,\n            including masked ones.\n\n        axis : int or tuple of ints, optional\n            axis or axes over which to perform collapse operations like min, max, sum or mean.\n\n        kwargs :\n            Any other parameter that should be passed to the\n            different :meth:`NDArithmeticMixin._arithmetic_mask` (or wcs, ...)\n            methods.\n\n        Returns\n        -------\n        result : ndarray or `~astropy.units.Quantity`\n            The resulting data as array (in case both operands were without\n            unit) or as quantity if at least one had a unit.\n\n        kwargs : `dict`\n            The kwargs should contain all the other attributes (besides data\n            and unit) needed to create a new instance for the result. Creating\n            the new instance is up to the calling method, for example\n            :meth:`NDArithmeticMixin.add`.\n\n        \"\"\"\n        # Find the appropriate keywords for the appropriate method (not sure\n        # if data and uncertainty are ever used ...)\n        kwds2 = {\"mask\": {}, \"meta\": {}, \"wcs\": {}, \"data\": {}, \"uncertainty\": {}}\n        for i in kwds:\n            splitted = i.split(\"_\", 1)\n            try:\n                kwds2[splitted[0]][splitted[1]] = kwds[i]\n            except KeyError:\n                raise KeyError(f\"Unknown prefix {splitted[0]} for parameter {i}\")\n\n        kwargs = {}\n\n        # First check that the WCS allows the arithmetic operation\n        if compare_wcs is None:\n            kwargs[\"wcs\"] = None\n        elif compare_wcs in [\"ff\", \"first_found\"]:\n            if self.wcs is None and hasattr(operand, \"wcs\"):\n                kwargs[\"wcs\"] = deepcopy(operand.wcs)\n            else:\n                kwargs[\"wcs\"] = deepcopy(self.wcs)\n        else:\n            kwargs[\"wcs\"] = self._arithmetic_wcs(\n                operation, operand, compare_wcs, **kwds2[\"wcs\"]\n            )\n\n</output_tail>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to see the rest of `NDArithmeticMixin._arithmetic` and especially how `_arithmetic_mask` is implemented, since that\u2019s where `handle_mask` and the None-vs-array logic will live. I\u2019ll print the remaining part of `ndarithmetic.py`.\n\n```bash\ncd /testbed && sed -n '260,620p' astropy/nddata/mixins/ndarithmetic.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfImRH7o0pRBtXq76CIWBkXOnTocr",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to see the rest of `NDArithmeticMixin._arithmetic` and especially how `_arithmetic_mask` is implemented, since that\u2019s where `handle_mask` and the None-vs-array logic will live. I\u2019ll print the remaining part of `ndarithmetic.py`.\n\n```bash\ncd /testbed && sed -n '260,620p' astropy/nddata/mixins/ndarithmetic.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959675,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 8175,
+            "completion_tokens": 110,
+            "total_tokens": 8285,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 10,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 5248
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.00541475
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\n            )\n\n        # collapse operations on masked quantities/arrays which are supported by\n        # the astropy.utils.masked or np.ma modules should use those modules to\n        # do the arithmetic on the data and propagate masks.\n        use_masked_arith = operand is None and self.mask is not None\n        if use_masked_arith:\n            # if we're *including* masked values in the operation,\n            # use the astropy Masked module:\n            if not operation_ignores_mask:\n                # call the numpy operation on a Masked NDDataArray\n                # representation of the nddata, with units when available:\n                if self.unit is not None and not hasattr(self.data, \"unit\"):\n                    masked_input = Masked(self.data << self.unit, mask=self.mask)\n                else:\n                    masked_input = Masked(self.data, mask=self.mask)\n            # if we're *excluding* masked values in the operation,\n            # we use the numpy.ma module:\n            else:\n                masked_input = np.ma.masked_array(self.data, self.mask)\n            result = operation(masked_input, axis=axis)\n            # since result may be e.g. a float if operation is a sum over all axes,\n            # let's ensure that result is a masked array, since we'll assume this later:\n            if not hasattr(result, \"mask\"):\n                result = np.ma.masked_array(\n                    result, mask=np.zeros_like(result, dtype=bool)\n                )\n        else:\n            # Then calculate the resulting data (which can but needs not be a\n            # quantity)\n            result = self._arithmetic_data(\n                operation, operand, axis=axis, **kwds2[\"data\"]\n            )\n\n        # preserve original units\n        if not hasattr(result, \"unit\") and hasattr(self, \"unit\"):\n            kwargs[\"unit\"] = self.unit\n\n        # Determine the other properties\n        if propagate_uncertainties is None:\n            kwargs[\"uncertainty\"] = None\n        elif not propagate_uncertainties:\n            if self.uncertainty is None:\n                kwargs[\"uncertainty\"] = deepcopy(operand.uncertainty)\n            else:\n                kwargs[\"uncertainty\"] = deepcopy(self.uncertainty)\n        else:\n            kwargs[\"uncertainty\"] = self._arithmetic_uncertainty(\n                operation,\n                operand,\n                result,\n                uncertainty_correlation,\n                axis=axis,\n                **kwds2[\"uncertainty\"],\n            )\n\n        # If both are None, there is nothing to do.\n        if self.psf is not None or (operand is not None and operand.psf is not None):\n            warnings.warn(\n                f\"Not setting psf attribute during {operation.__name__}.\",\n                AstropyUserWarning,\n            )\n\n        if handle_mask is None:\n            pass\n        elif hasattr(result, \"mask\"):\n            # if numpy.ma or astropy.utils.masked is being used, the constructor\n            # will pick up the mask from the masked object:\n            kwargs[\"mask\"] = None\n        elif handle_mask in [\"ff\", \"first_found\"]:\n            if self.mask is None:\n                kwargs[\"mask\"] = deepcopy(operand.mask)\n            else:\n                kwargs[\"mask\"] = deepcopy(self.mask)\n        else:\n            kwargs[\"mask\"] = self._arithmetic_mask(\n                operation, operand, handle_mask, axis=axis, **kwds2[\"mask\"]\n            )\n\n        if handle_meta is None:\n            kwargs[\"meta\"] = None\n        elif handle_meta in [\"ff\", \"first_found\"]:\n            if not self.meta:\n                kwargs[\"meta\"] = deepcopy(operand.meta)\n            else:\n                kwargs[\"meta\"] = deepcopy(self.meta)\n        else:\n            kwargs[\"meta\"] = self._arithmetic_meta(\n                operation, operand, handle_meta, **kwds2[\"meta\"]\n            )\n\n        # Wrap the individual results into a new instance of the same class.\n        return result, kwargs\n\n    def _arithmetic_data(self, operation, operand, **kwds):\n        \"\"\"\n        Calculate the resulting data.\n\n        Parameters\n        ----------\n        operation : callable\n            see `NDArithmeticMixin._arithmetic` parameter description.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        kwds :\n            Additional parameters.\n\n        Returns\n        -------\n        result_data : ndarray or `~astropy.units.Quantity`\n            If both operands had no unit the resulting data is a simple numpy\n            array, but if any of the operands had a unit the return is a\n            Quantity.\n        \"\"\"\n        # Do the calculation with or without units\n        if self.unit is None:\n            if operand.unit is None:\n                result = operation(self.data, operand.data)\n            else:\n                result = operation(\n                    self.data << dimensionless_unscaled, operand.data << operand.unit\n               \n</output_head>\n<elided_chars>\n3826 characters elided\n</elided_chars>\n<output_tail>\npsing operation\n            axis_kwarg = dict(axis=kwds[\"axis\"]) if \"axis\" in kwds else dict()\n            return self.uncertainty.propagate(\n                operation, operand, result, correlation, **axis_kwarg\n            )\n\n    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\n    def _arithmetic_wcs(self, operation, operand, compare_wcs, **kwds):\n        \"\"\"\n        Calculate the resulting wcs.\n\n        There is actually no calculation involved but it is a good place to\n        compare wcs information of both operands. This is currently not working\n        properly with `~astropy.wcs.WCS` (which is the suggested class for\n        storing as wcs property) but it will not break it neither.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData` instance or subclass\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        compare_wcs : callable\n            see :meth:`NDArithmeticMixin.add` parameter description.\n\n        kwds :\n            Additional parameters given to ``compare_wcs``.\n\n        Raises\n        ------\n        ValueError\n            If ``compare_wcs`` returns ``False``.\n\n        Returns\n        -------\n        result_wcs : any type\n            The ``wcs`` of the first operand is returned.\n        \"\"\"\n        # ok, not really arithmetic but we need to check which wcs makes sense\n        # for the result and this is an ideal place to compare the two WCS,\n        # too.\n\n        # I'll assume that the comparison returned None or False in case they\n        # are not equal.\n        if not compare_wcs(self.wcs, operand.wcs, **kwds):\n            raise ValueError(\"WCS are not equal.\")\n\n        return deepcopy(self.wcs)\n\n    def _arithmetic_meta(self, operation, operand, handle_meta, **kwds):\n        \"\"\"\n        Calculate the resulting meta.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_meta : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_meta``.\n\n        Returns\n        -------\n        result_meta : any type\n            The result of ``handle_meta``.\n        \"\"\"\n        # Just return what handle_meta does with both of the metas.\n        return handle_meta(self.meta, operand.meta, **kwds)\n\n    @sharedmethod\n    @format_doc(_arit_doc, name=\"addition\", op=\"+\")\n    def add(self, operand, operand2=None, **kwargs):\n        return self._prepare_then_do_arithmetic(np.add, operand, operand2, **kwargs)\n\n    @sharedmethod\n    @format_doc(_arit_doc, name=\"subtraction\", op=\"-\")\n    def subtract(self, operand, operand2=None, **kwargs):\n        return self._prepare_then_do_arithmetic(\n            np.subtract, operand, operand2, **kwargs\n        )\n\n    @sharedmethod\n    @format_doc(_arit_doc, name=\"multiplication\", op=\"*\")\n    def multiply(self, operand, operand2=None, **kwargs):\n        return self._prepare_then_do_arithmetic(\n            np.multiply, operand, operand2, **kwargs\n        )\n\n</output_tail>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I\u2019ve identified that `_arithmetic_mask` doesn\u2019t handle the case where `self.mask` is not `None` but `operand.mask` is `None`, which leads to calling `handle_mask(self.mask, None, ...)` and causing the reported TypeError. I should inspect `_prepare_then_do_arithmetic` to see how operands are wrapped and confirm how `operand` and its `.mask` are structured, so I can adjust `_arithmetic_mask` correctly and safely.\n\n```bash\ncd /testbed && sed -n '620,1040p' astropy/nddata/mixins/ndarithmetic.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfImSIrZWiWBpSNA1VmuXEnDWYLXw",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I\u2019ve identified that `_arithmetic_mask` doesn\u2019t handle the case where `self.mask` is not `None` but `operand.mask` is `None`, which leads to calling `handle_mask(self.mask, None, ...)` and causing the reported TypeError. I should inspect `_prepare_then_do_arithmetic` to see how operands are wrapped and confirm how `operand` and its `.mask` are structured, so I can adjust `_arithmetic_mask` correctly and safely.\n\n```bash\ncd /testbed && sed -n '620,1040p' astropy/nddata/mixins/ndarithmetic.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959676,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 10491,
+            "completion_tokens": 973,
+            "total_tokens": 11464,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 831,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 8064
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.013771750000000001
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n        )\n\n    @sharedmethod\n    @format_doc(_arit_doc, name=\"division\", op=\"/\")\n    def divide(self, operand, operand2=None, **kwargs):\n        return self._prepare_then_do_arithmetic(\n            np.true_divide, operand, operand2, **kwargs\n        )\n\n    @sharedmethod\n    def sum(self, **kwargs):\n        return self._prepare_then_do_arithmetic(np.sum, **kwargs)\n\n    @sharedmethod\n    def mean(self, **kwargs):\n        return self._prepare_then_do_arithmetic(np.mean, **kwargs)\n\n    @sharedmethod\n    def min(self, **kwargs):\n        # use the provided propagate_uncertainties if available, otherwise default is False:\n        propagate_uncertainties = kwargs.pop(\"propagate_uncertainties\", None)\n        return self._prepare_then_do_arithmetic(\n            np.min, propagate_uncertainties=propagate_uncertainties, **kwargs\n        )\n\n    @sharedmethod\n    def max(self, **kwargs):\n        # use the provided propagate_uncertainties if available, otherwise default is False:\n        propagate_uncertainties = kwargs.pop(\"propagate_uncertainties\", None)\n        return self._prepare_then_do_arithmetic(\n            np.max, propagate_uncertainties=propagate_uncertainties, **kwargs\n        )\n\n    @sharedmethod\n    def _prepare_then_do_arithmetic(\n        self_or_cls, operation, operand=None, operand2=None, **kwargs\n    ):\n        \"\"\"Intermediate method called by public arithmetic (i.e. ``add``)\n        before the processing method (``_arithmetic``) is invoked.\n\n        .. warning::\n            Do not override this method in subclasses.\n\n        This method checks if it was called as instance or as class method and\n        then wraps the operands and the result from ``_arithmetic`` in the\n        appropriate subclass.\n\n        Parameters\n        ----------\n        self_or_cls : instance or class\n            ``sharedmethod`` behaves like a normal method if called on the\n            instance (then this parameter is ``self``) but like a classmethod\n            when called on the class (then this parameter is ``cls``).\n\n        operations : callable\n            The operation (normally a numpy-ufunc) that represents the\n            appropriate action.\n\n        operand, operand2, kwargs :\n            See for example ``add``.\n\n        Result\n        ------\n        result : `~astropy.nddata.NDData`-like\n            Depending how this method was called either ``self_or_cls``\n            (called on class) or ``self_or_cls.__class__`` (called on instance)\n            is the NDData-subclass that is used as wrapper for the result.\n        \"\"\"\n        # DO NOT OVERRIDE THIS METHOD IN SUBCLASSES.\n\n        if isinstance(self_or_cls, NDArithmeticMixin):\n            # True means it was called on the instance, so self_or_cls is\n            # a reference to self\n            cls = self_or_cls.__class__\n            if operand2 is None:\n                # Only one operand was given. Set operand2 to operand and\n                # operand to self so that we call the appropriate method of the\n                # operand.\n                operand2 = operand\n                operand = self_or_cls\n            else:\n                # Convert the first operand to the class of this method.\n                # This is important so that always the correct _arithmetics is\n                # called later that method.\n                operand = cls(operand)\n\n        else:\n            # It was used as classmethod so self_or_cls represents the cls\n            cls = self_or_cls\n\n            # It was called on the class so we expect two operands!\n            if operand2 is None:\n                raise TypeError(\n                    \"operand2 must be given when the method isn't \"\n                    \"called on an instance.\"\n                )\n\n            # Convert to this class. See above comment why.\n            operand = cls(operand)\n\n        # At this point operand, operand2, kwargs and cls are determined.\n        if operand2 is not None and not issubclass(\n            operand2.__class__, NDArithmeticMixin\n        ):\n            # Let's try to convert operand2 to the class of operand to allow for\n            # arithmetic operations with numbers, lists, numpy arrays, numpy masked\n            # arrays, astropy quantities, masked quantities and of other subclasses\n            # of NDData.\n            operand2 = cls(operand2)\n\n            # Now call the _arithmetics method to do the arithmetic.\n            result, init_kwds = operand._arithmetic(operation, operand2, **kwargs)\n        elif issubclass(operand2.__class__, NDArithmeticMixin):\n            # calling as class method:\n            result, init_kwds = cls._arithmetic(\n                operand,\n                operation,\n                operand2,\n                **kwargs,\n            )\n        else:\n            # otherwise call the _arithmetic method on self for a collapse operation:\n            # for collapse operations, use astropy.utils.masked rather than handle_mask\n            result, init_kwds = self_or_cls._arithmetic(\n                operation,\n                operand2,\n                **kwargs,\n            )\n\n        # Return a new class based on the result\n        return cls(result, **init_kwds)\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I\u2019ve located the problematic logic in `_arithmetic_mask`. Now I should search the repository for `_arithmetic_mask` usages or any notes/tests about this behavior, and also maybe look at NDDataRef\u2019s definition to see how it uses this mixin. But first, a quick search for `_arithmetic_mask` references will help confirm there are no other related overrides.\n\n```bash\ncd /testbed && grep -R \"_arithmetic_mask\" -n\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfImfVLVocmyjNDxdRFf182rtLjIQ",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I\u2019ve located the problematic logic in `_arithmetic_mask`. Now I should search the repository for `_arithmetic_mask` usages or any notes/tests about this behavior, and also maybe look at NDDataRef\u2019s definition to see how it uses this mixin. But first, a quick search for `_arithmetic_mask` references will help confirm there are no other related overrides.\n\n```bash\ncd /testbed && grep -R \"_arithmetic_mask\" -n\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959689,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 11727,
+            "completion_tokens": 415,
+            "total_tokens": 12142,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 307,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 10368
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.00714475
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\nastropy/nddata/mixins/ndarithmetic.py:221:            different :meth:`NDArithmeticMixin._arithmetic_mask` (or wcs, ...)\nastropy/nddata/mixins/ndarithmetic.py:335:            kwargs[\"mask\"] = self._arithmetic_mask(\nastropy/nddata/mixins/ndarithmetic.py:485:    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I\u2019ve identified the buggy logic in `_arithmetic_mask`; I now need to inspect that exact section again to craft a precise text replacement, then I\u2019ll modify it so that when exactly one operand has a mask, that mask is simply copied instead of calling `handle_mask` with `None`. I\u2019ll reprint just the `_arithmetic_mask` function to copy its current code accurately for replacement.\n\n```bash\ncd /testbed && sed -n '460,520p' astropy/nddata/mixins/ndarithmetic.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfImmlaU3pU9qGKQ53D1gL2fHDOJi",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I\u2019ve identified the buggy logic in `_arithmetic_mask`; I now need to inspect that exact section again to craft a precise text replacement, then I\u2019ll modify it so that when exactly one operand has a mask, that mask is simply copied instead of calling `handle_mask` with `None`. I\u2019ll reprint just the `_arithmetic_mask` function to copy its current code accurately for replacement.\n\n```bash\ncd /testbed && sed -n '460,520p' astropy/nddata/mixins/ndarithmetic.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959696,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 11949,
+            "completion_tokens": 2719,
+            "total_tokens": 14668,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 2595,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 11648
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.029022250000000003
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n            result_uncert = self.uncertainty.propagate(\n                operation, operand, result, correlation\n            )\n            # Delete the temporary uncertainty again.\n            self.uncertainty = None\n            return result_uncert\n\n        elif operand is not None and operand.uncertainty is None:\n            # As with self.uncertainty is None but the other way around.\n            operand.uncertainty = self.uncertainty.__class__(None)\n            result_uncert = self.uncertainty.propagate(\n                operation, operand, result, correlation\n            )\n            operand.uncertainty = None\n            return result_uncert\n\n        else:\n            # Both have uncertainties so just propagate.\n\n            # only supply the axis kwarg if one has been specified for a collapsing operation\n            axis_kwarg = dict(axis=kwds[\"axis\"]) if \"axis\" in kwds else dict()\n            return self.uncertainty.propagate(\n                operation, operand, result, correlation, **axis_kwarg\n            )\n\n    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to see the remainder of `_arithmetic_mask` to fully understand and then safely adjust the conditional logic so that when exactly one mask is present, that mask is copied, and only when both are non-None do we call `handle_mask`. Then I can plan a precise `sed` edit.\n\n```bash\ncd /testbed && sed -n '520,580p' astropy/nddata/mixins/ndarithmetic.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfInJxP7JzTWi1qbgwXHzyEbq0faF",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to see the remainder of `_arithmetic_mask` to fully understand and then safely adjust the conditional logic so that when exactly one mask is present, that mask is copied, and only when both are non-None do we call `handle_mask`. Then I can plan a precise `sed` edit.\n\n```bash\ncd /testbed && sed -n '520,580p' astropy/nddata/mixins/ndarithmetic.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959729,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 12565,
+            "completion_tokens": 114,
+            "total_tokens": 12679,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 8,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 11904
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.00345425
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\n    def _arithmetic_wcs(self, operation, operand, compare_wcs, **kwds):\n        \"\"\"\n        Calculate the resulting wcs.\n\n        There is actually no calculation involved but it is a good place to\n        compare wcs information of both operands. This is currently not working\n        properly with `~astropy.wcs.WCS` (which is the suggested class for\n        storing as wcs property) but it will not break it neither.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData` instance or subclass\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        compare_wcs : callable\n            see :meth:`NDArithmeticMixin.add` parameter description.\n\n        kwds :\n            Additional parameters given to ``compare_wcs``.\n\n        Raises\n        ------\n        ValueError\n            If ``compare_wcs`` returns ``False``.\n\n        Returns\n        -------\n        result_wcs : any type\n            The ``wcs`` of the first operand is returned.\n        \"\"\"\n        # ok, not really arithmetic but we need to check which wcs makes sense\n        # for the result and this is an ideal place to compare the two WCS,\n        # too.\n\n        # I'll assume that the comparison returned None or False in case they\n        # are not equal.\n        if not compare_wcs(self.wcs, operand.wcs, **kwds):\n            raise ValueError(\"WCS are not equal.\")\n\n        return deepcopy(self.wcs)\n\n    def _arithmetic_meta(self, operation, operand, handle_meta, **kwds):\n        \"\"\"\n        Calculate the resulting meta.\n\n        Parameters\n        ----------\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The bug is in `_arithmetic_mask`, which incorrectly calls `handle_mask` when one operand has `mask=None`. I\u2019ll rewrite `_arithmetic_mask` so that:\n- If `handle_mask is None` \u2192 always return `None`\n- If both masks are `None` \u2192 return `None`\n- If exactly one mask is present \u2192 return a deepcopy of that mask\n- Only when both masks are non-None \u2192 call `handle_mask(mask1, mask2, ...)`\nI\u2019ll implement this by replacing the `_arithmetic_mask` function in `ndarithmetic.py` using a small Python patch script.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfInLv8HEQjY4SdPsbcCI5nCSfcpc",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The bug is in `_arithmetic_mask`, which incorrectly calls `handle_mask` when one operand has `mask=None`. I\u2019ll rewrite `_arithmetic_mask` so that:\n- If `handle_mask is None` \u2192 always return `None`\n- If both masks are `None` \u2192 return `None`\n- If exactly one mask is present \u2192 return a deepcopy of that mask\n- Only when both masks are non-None \u2192 call `handle_mask(mask1, mask2, ...)`\nI\u2019ll implement this by replacing the `_arithmetic_mask` function in `ndarithmetic.py` using a small Python patch script.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959731,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 13135,
+            "completion_tokens": 2179,
+            "total_tokens": 15314,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 1230,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 12544
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.02409675
+      }
+    },
+    {
+      "role": "user",
+      "content": "Please always provide EXACTLY ONE action in triple backticks, found 0 actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that)."
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to patch `_arithmetic_mask` so that when only one operand has a mask, that mask is simply copied, and `handle_mask` is only called when both masks are non-None. I\u2019ll apply a targeted text replacement in `ndarithmetic.py` using a short Python script.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfInkYgn1D6soTCJDDKRkISTnWTte",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to patch `_arithmetic_mask` so that when only one operand has a mask, that mask is simply copied, and `handle_mask` is only called when both masks are non-None. I\u2019ll apply a targeted text replacement in `ndarithmetic.py` using a short Python script.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959756,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 14181,
+            "completion_tokens": 916,
+            "total_tokens": 15097,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 31,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 13056
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.01219825
+      }
+    },
+    {
+      "role": "user",
+      "content": "Please always provide EXACTLY ONE action in triple backticks, found 0 actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that)."
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to adjust `_arithmetic_mask` so that if only one operand has a mask, that mask is simply copied, and `handle_mask` is only called when both operands have non-`None` masks. I\u2019ll patch `astropy/nddata/mixins/ndarithmetic.py` with a small Python script that replaces the old `_arithmetic_mask` implementation accordingly.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfInvR4gunYh2y2DOyabeHJFEMuZo",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to adjust `_arithmetic_mask` so that if only one operand has a mask, that mask is simply copied, and `handle_mask` is only called when both operands have non-`None` masks. I\u2019ll patch `astropy/nddata/mixins/ndarithmetic.py` with a small Python script that replaces the old `_arithmetic_mask` implementation accordingly.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959767,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 15163,
+            "completion_tokens": 967,
+            "total_tokens": 16130,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 64,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 14080
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.012783750000000002
+      }
+    },
+    {
+      "role": "user",
+      "content": "Please always provide EXACTLY ONE action in triple backticks, found 0 actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that)."
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I want to patch `_arithmetic_mask` so that when only one operand has a mask, that mask is simply copied over, and `handle_mask` is only invoked when both operands have non-`None` masks. I\u2019ll modify `astropy/nddata/mixins/ndarithmetic.py` via a short Python script.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfIo3GPx2uyEhGMiJUd5QGUmYbpoh",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I want to patch `_arithmetic_mask` so that when only one operand has a mask, that mask is simply copied over, and `handle_mask` is only invoked when both operands have non-`None` masks. I\u2019ll modify `astropy/nddata/mixins/ndarithmetic.py` via a short Python script.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959775,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 16163,
+            "completion_tokens": 981,
+            "total_tokens": 17144,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 88,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 15104
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.013021750000000002
+      }
+    },
+    {
+      "role": "user",
+      "content": "Please always provide EXACTLY ONE action in triple backticks, found 0 actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that)."
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to patch `_arithmetic_mask` so that when only one operand has a mask, that mask is simply copied, and `handle_mask` is only called when both operands have non-`None` masks. I\u2019ll modify `astropy/nddata/mixins/ndarithmetic.py` via a small Python script that replaces the old `_arithmetic_mask` implementation.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfIoCbDg4fe8XNwPjd23hUml3xAmi",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to patch `_arithmetic_mask` so that when only one operand has a mask, that mask is simply copied, and `handle_mask` is only called when both operands have non-`None` masks. I\u2019ll modify `astropy/nddata/mixins/ndarithmetic.py` via a small Python script that replaces the old `_arithmetic_mask` implementation.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959784,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 17153,
+            "completion_tokens": 999,
+            "total_tokens": 18152,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 97,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 16128
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.01328725
+      }
+    },
+    {
+      "role": "user",
+      "content": "Please always provide EXACTLY ONE action in triple backticks, found 0 actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that)."
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to fix `_arithmetic_mask` so that when only one operand has a mask, that mask is simply copied, and `handle_mask` is only called when both operands have non-`None` masks. I\u2019ll patch `astropy/nddata/mixins/ndarithmetic.py` via a small Python script that replaces the old `_arithmetic_mask` implementation.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfIoKQOA9et89hXmdZVxPPLt2DUTe",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to fix `_arithmetic_mask` so that when only one operand has a mask, that mask is simply copied, and `handle_mask` is only called when both operands have non-`None` masks. I\u2019ll patch `astropy/nddata/mixins/ndarithmetic.py` via a small Python script that replaces the old `_arithmetic_mask` implementation.\n\n```bash\ncd /testbed && python - << 'PY'\nfrom pathlib import Path\n\npath = Path(\"astropy/nddata/mixins/ndarithmetic.py\")\ntext = path.read_text()\n\nold = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If only one mask is present we need not bother about any type checks\n        if (\n            self.mask is None and operand is not None and operand.mask is None\n        ) or handle_mask is None:\n            return None\n        elif self.mask is None and operand is not None:\n            # Make a copy so there is no reference in the result.\n            return deepcopy(operand.mask)\n        elif operand is None:\n            return deepcopy(self.mask)\n        else:\n            # Now lets calculate the resulting mask (operation enforces copy)\n            return handle_mask(self.mask, operand.mask, **kwds)\n\"\"\"\n\nnew = \"\"\"    def _arithmetic_mask(self, operation, operand, handle_mask, axis=None, **kwds):\n        \\\"\"\"\n        Calculate the resulting mask.\n\n        This is implemented as the piecewise ``or`` operation if both have a\n        mask.\n\n        Parameters\n        ----------\n        operation : callable\n            see :meth:`NDArithmeticMixin._arithmetic` parameter description.\n            By default, the ``operation`` will be ignored.\n\n        operand : `NDData`-like instance\n            The second operand wrapped in an instance of the same class as\n            self.\n\n        handle_mask : callable\n            see :meth:`NDArithmeticMixin.add`\n\n        kwds :\n            Additional parameters given to ``handle_mask``.\n\n        Returns\n        -------\n        result_mask : any type\n            If only one mask was present this mask is returned.\n            If neither had a mask ``None`` is returned. Otherwise\n            ``handle_mask`` must create (and copy) the returned mask.\n        \\\"\"\"\n        # If mask handling is disabled entirely, always return no mask.\n        if handle_mask is None:\n            return None\n\n        # Determine the masks on both operands (operand can be None for\n        # collapse operations).\n        self_mask = getattr(self, \"mask\", None)\n        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n\n        # If neither operand has a mask, there is nothing to propagate.\n        if self_mask is None and other_mask is None:\n            return None\n\n        # If exactly one mask is present, just copy that mask over.\n        if self_mask is None:\n            return deepcopy(other_mask)\n        if other_mask is None:\n            return deepcopy(self_mask)\n\n        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n        # or np.bitwise_or), which is responsible for creating a new mask.\n        return handle_mask(self_mask, other_mask, **kwds)\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected old _arithmetic_mask block not found; aborting patch.\")\npath.write_text(text.replace(old, new))\nPY\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959792,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 18152,
+            "completion_tokens": 1126,
+            "total_tokens": 19278,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 223,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 17152
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.014654
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I\u2019ve patched the mask handling; now I should reproduce the scenario from the PR (NDDataRef with and without mask, using `handle_mask=np.bitwise_or`) to confirm that no TypeError is raised and that the mask is propagated as expected.\n\n```bash\ncd /testbed && python - << 'PY'\nimport numpy as np\nfrom astropy.nddata import NDDataRef\n\nprint(\"Astropy version:\", __import__(\"astropy\").__version__)\n\narray = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]])\nmask = np.array([[0, 1, 64], [8, 0, 1], [2, 1, 0]])\n\nnref_nomask = NDDataRef(array)\nnref_mask = NDDataRef(array, mask=mask)\n\nprint(\"no mask * const:\", nref_nomask.multiply(1., handle_mask=np.bitwise_or).mask)\nprint(\"no mask * no mask:\", nref_nomask.multiply(nref_nomask, handle_mask=np.bitwise_or).mask)\n\nres1 = nref_mask.multiply(1., handle_mask=np.bitwise_or)\nprint(\"mask * const mask:\", res1.mask)\nprint(\"mask * const equal to original:\", np.array_equal(res1.mask, mask))\n\nres2 = nref_mask.multiply(nref_mask, handle_mask=np.bitwise_or)\nprint(\"mask * mask:\", res2.mask)\n\nres3 = nref_mask.multiply(nref_nomask, handle_mask=np.bitwise_or)\nprint(\"mask * no mask:\", res3.mask)\nprint(\"mask * no mask equal to original:\", np.array_equal(res3.mask, mask))\nPY```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfIoXPwMKeTkqm5e5Y3RFTJETqvML",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I\u2019ve patched the mask handling; now I should reproduce the scenario from the PR (NDDataRef with and without mask, using `handle_mask=np.bitwise_or`) to confirm that no TypeError is raised and that the mask is propagated as expected.\n\n```bash\ncd /testbed && python - << 'PY'\nimport numpy as np\nfrom astropy.nddata import NDDataRef\n\nprint(\"Astropy version:\", __import__(\"astropy\").__version__)\n\narray = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]])\nmask = np.array([[0, 1, 64], [8, 0, 1], [2, 1, 0]])\n\nnref_nomask = NDDataRef(array)\nnref_mask = NDDataRef(array, mask=mask)\n\nprint(\"no mask * const:\", nref_nomask.multiply(1., handle_mask=np.bitwise_or).mask)\nprint(\"no mask * no mask:\", nref_nomask.multiply(nref_nomask, handle_mask=np.bitwise_or).mask)\n\nres1 = nref_mask.multiply(1., handle_mask=np.bitwise_or)\nprint(\"mask * const mask:\", res1.mask)\nprint(\"mask * const equal to original:\", np.array_equal(res1.mask, mask))\n\nres2 = nref_mask.multiply(nref_mask, handle_mask=np.bitwise_or)\nprint(\"mask * mask:\", res2.mask)\n\nres3 = nref_mask.multiply(nref_nomask, handle_mask=np.bitwise_or)\nprint(\"mask * no mask:\", res3.mask)\nprint(\"mask * no mask equal to original:\", np.array_equal(res3.mask, mask))\nPY```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959805,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 19071,
+            "completion_tokens": 411,
+            "total_tokens": 19482,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 42,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 18048
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.00764475
+      }
+    },
+    {
+      "role": "user",
+      "content": "Please always provide EXACTLY ONE action in triple backticks, found 0 actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that)."
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I\u2019ve updated the mask propagation logic; now I need to reproduce the example from the PR using NDDataRef to verify that arithmetic with `handle_mask=np.bitwise_or` works correctly when one or both operands lack a mask.\n\n```bash\ncd /testbed && python - << 'PY'\nimport numpy as np\nfrom astropy.nddata import NDDataRef\nimport astropy\n\nprint(\"Astropy version:\", astropy.__version__)\n\narray = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]])\nmask = np.array([[0, 1, 64], [8, 0, 1], [2, 1, 0]])\n\nnref_nomask = NDDataRef(array)\nnref_mask = NDDataRef(array, mask=mask)\n\nprint(\"no mask * const mask:\", nref_nomask.multiply(1., handle_mask=np.bitwise_or).mask)\nprint(\"no mask * no mask:\", nref_nomask.multiply(nref_nomask, handle_mask=np.bitwise_or).mask)\n\nres1 = nref_mask.multiply(1., handle_mask=np.bitwise_or)\nprint(\"mask * const mask:\", res1.mask)\nprint(\"mask * const equal to original:\", np.array_equal(res1.mask, mask))\n\nres2 = nref_mask.multiply(nref_mask, handle_mask=np.bitwise_or)\nprint(\"mask * mask:\", res2.mask)\n\nres3 = nref_mask.multiply(nref_nomask, handle_mask=np.bitwise_or)\nprint(\"mask * no mask:\", res3.mask)\nprint(\"mask * no mask equal to original:\", np.array_equal(res3.mask, mask))\nPY```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfIoc2wPf09JZ7tsYTS9iUvMw5cmy",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I\u2019ve updated the mask propagation logic; now I need to reproduce the example from the PR using NDDataRef to verify that arithmetic with `handle_mask=np.bitwise_or` works correctly when one or both operands lack a mask.\n\n```bash\ncd /testbed && python - << 'PY'\nimport numpy as np\nfrom astropy.nddata import NDDataRef\nimport astropy\n\nprint(\"Astropy version:\", astropy.__version__)\n\narray = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]])\nmask = np.array([[0, 1, 64], [8, 0, 1], [2, 1, 0]])\n\nnref_nomask = NDDataRef(array)\nnref_mask = NDDataRef(array, mask=mask)\n\nprint(\"no mask * const mask:\", nref_nomask.multiply(1., handle_mask=np.bitwise_or).mask)\nprint(\"no mask * no mask:\", nref_nomask.multiply(nref_nomask, handle_mask=np.bitwise_or).mask)\n\nres1 = nref_mask.multiply(1., handle_mask=np.bitwise_or)\nprint(\"mask * const mask:\", res1.mask)\nprint(\"mask * const equal to original:\", np.array_equal(res1.mask, mask))\n\nres2 = nref_mask.multiply(nref_mask, handle_mask=np.bitwise_or)\nprint(\"mask * mask:\", res2.mask)\n\nres3 = nref_mask.multiply(nref_nomask, handle_mask=np.bitwise_or)\nprint(\"mask * no mask:\", res3.mask)\nprint(\"mask * no mask equal to original:\", np.array_equal(res3.mask, mask))\nPY```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959810,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 19537,
+            "completion_tokens": 709,
+            "total_tokens": 20246,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 344,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 19072
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.010055250000000002
+      }
+    },
+    {
+      "role": "user",
+      "content": "Please always provide EXACTLY ONE action in triple backticks, found 0 actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that)."
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I\u2019ve updated the mask propagation logic; now I need to re-run the NDDataRef example from the PR to verify that arithmetic with `handle_mask=np.bitwise_or` works correctly when operands with and without masks are combined.\n\n```bash\ncd /testbed && python - << 'PY'\nimport numpy as np\nfrom astropy.nddata import NDDataRef\nimport astropy\n\nprint(\"Astropy version:\", astropy.__version__)\n\narray = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]])\nmask = np.array([[0, 1, 64], [8, 0, 1], [2, 1, 0]])\n\nnref_nomask = NDDataRef(array)\nnref_mask = NDDataRef(array, mask=mask)\n\nprint(\"no mask * const mask:\", nref_nomask.multiply(1., handle_mask=np.bitwise_or).mask)\nprint(\"no mask * no mask:\", nref_nomask.multiply(nref_nomask, handle_mask=np.bitwise_or).mask)\n\nres1 = nref_mask.multiply(1., handle_mask=np.bitwise_or)\nprint(\"mask * const mask:\", res1.mask)\nprint(\"mask * const equal to original:\", np.array_equal(res1.mask, mask))\n\nres2 = nref_mask.multiply(nref_mask, handle_mask=np.bitwise_or)\nprint(\"mask * mask:\", res2.mask)\n\nres3 = nref_mask.multiply(nref_nomask, handle_mask=np.bitwise_or)\nprint(\"mask * no mask:\", res3.mask)\nprint(\"mask * no mask equal to original:\", np.array_equal(res3.mask, mask))\nPY\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfIol66DWd2Kf3FQr5Xrr0zqUYjrZ",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I\u2019ve updated the mask propagation logic; now I need to re-run the NDDataRef example from the PR to verify that arithmetic with `handle_mask=np.bitwise_or` works correctly when operands with and without masks are combined.\n\n```bash\ncd /testbed && python - << 'PY'\nimport numpy as np\nfrom astropy.nddata import NDDataRef\nimport astropy\n\nprint(\"Astropy version:\", astropy.__version__)\n\narray = np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]])\nmask = np.array([[0, 1, 64], [8, 0, 1], [2, 1, 0]])\n\nnref_nomask = NDDataRef(array)\nnref_mask = NDDataRef(array, mask=mask)\n\nprint(\"no mask * const mask:\", nref_nomask.multiply(1., handle_mask=np.bitwise_or).mask)\nprint(\"no mask * no mask:\", nref_nomask.multiply(nref_nomask, handle_mask=np.bitwise_or).mask)\n\nres1 = nref_mask.multiply(1., handle_mask=np.bitwise_or)\nprint(\"mask * const mask:\", res1.mask)\nprint(\"mask * const equal to original:\", np.array_equal(res1.mask, mask))\n\nres2 = nref_mask.multiply(nref_mask, handle_mask=np.bitwise_or)\nprint(\"mask * mask:\", res2.mask)\n\nres3 = nref_mask.multiply(nref_nomask, handle_mask=np.bitwise_or)\nprint(\"mask * no mask:\", res3.mask)\nprint(\"mask * no mask equal to original:\", np.array_equal(res3.mask, mask))\nPY\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959819,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 19999,
+            "completion_tokens": 564,
+            "total_tokens": 20563,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 198,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 19456
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.00875075
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\nAstropy version: 6.0.dev328+gb16c7d12cc.d20241024\nno mask * const mask: None\nno mask * no mask: None\nmask * const mask: [[ 0  1 64]\n [ 8  0  1]\n [ 2  1  0]]\nmask * const equal to original: True\nmask * mask: [[ 0  1 64]\n [ 8  0  1]\n [ 2  1  0]]\nmask * no mask: [[ 0  1 64]\n [ 8  0  1]\n [ 2  1  0]]\nmask * no mask equal to original: True\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The regression scenario now works as expected; I should run the existing nddata tests to ensure there are no regressions introduced by the change.\n\n```bash\ncd /testbed && pytest astropy/nddata -q\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfIovE1ykDuq6iivMPl8UsAfyjvgp",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The regression scenario now works as expected; I should run the existing nddata tests to ensure there are no regressions introduced by the change.\n\n```bash\ncd /testbed && pytest astropy/nddata -q\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959829,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 20540,
+            "completion_tokens": 132,
+            "total_tokens": 20672,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 73,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.026995000000000005
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n<frozen importlib._bootstrap>:228: RuntimeWarning: numpy.ndarray size changed, may indicate binary incompatibility. Expected 80 from C header, got 96 from PyObject\nInternet access disabled\n\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [  8%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 16%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 25%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 33%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 42%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 50%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 59%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 67%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 75%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 84%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m [ 92%]\n\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m.\u001b[0m\u001b[32m           [100%]\u001b[0m\n\u001b[32m\u001b[32m\u001b[1m854 passed\u001b[0m\u001b[32m in 8.37s\u001b[0m\u001b[0m\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The bug is fixed, the reproduction now works, and all nddata tests pass. I\u2019ll now submit the final changes as requested.\n\n```bash\ncd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfIp77fNbaXeurpe6OVdMTiylF0pr",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The bug is fixed, the reproduction now works, and all nddata tests pass. I\u2019ll now submit the final changes as requested.\n\n```bash\ncd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763959841,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 28537,
+            "completion_tokens": 96,
+            "total_tokens": 28633,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 28,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 19968
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.014167250000000001
+      }
+    },
+    {
+      "role": "user",
+      "content": "diff --git a/astropy/nddata/mixins/ndarithmetic.py b/astropy/nddata/mixins/ndarithmetic.py\nindex 4153dfccb2..e9ffe5eed2 100644\n--- a/astropy/nddata/mixins/ndarithmetic.py\n+++ b/astropy/nddata/mixins/ndarithmetic.py\n@@ -512,19 +512,28 @@ class NDArithmeticMixin:\n             If neither had a mask ``None`` is returned. Otherwise\n             ``handle_mask`` must create (and copy) the returned mask.\n         \"\"\"\n-        # If only one mask is present we need not bother about any type checks\n-        if (\n-            self.mask is None and operand is not None and operand.mask is None\n-        ) or handle_mask is None:\n+        # If mask handling is disabled entirely, always return no mask.\n+        if handle_mask is None:\n             return None\n-        elif self.mask is None and operand is not None:\n-            # Make a copy so there is no reference in the result.\n-            return deepcopy(operand.mask)\n-        elif operand is None:\n-            return deepcopy(self.mask)\n-        else:\n-            # Now lets calculate the resulting mask (operation enforces copy)\n-            return handle_mask(self.mask, operand.mask, **kwds)\n+\n+        # Determine the masks on both operands (operand can be None for\n+        # collapse operations).\n+        self_mask = getattr(self, \"mask\", None)\n+        other_mask = getattr(operand, \"mask\", None) if operand is not None else None\n+\n+        # If neither operand has a mask, there is nothing to propagate.\n+        if self_mask is None and other_mask is None:\n+            return None\n+\n+        # If exactly one mask is present, just copy that mask over.\n+        if self_mask is None:\n+            return deepcopy(other_mask)\n+        if other_mask is None:\n+            return deepcopy(self_mask)\n+\n+        # Both operands have masks: delegate to the handler (e.g. np.logical_or\n+        # or np.bitwise_or), which is responsible for creating a new mask.\n+        return handle_mask(self_mask, other_mask, **kwds)\n \n     def _arithmetic_wcs(self, operation, operand, compare_wcs, **kwds):\n         \"\"\"\ndiff --git a/pyproject.toml b/pyproject.toml\nindex 15bb49f22b..dc9c3c5f37 100644\n--- a/pyproject.toml\n+++ b/pyproject.toml\n@@ -1,5 +1,5 @@\n [build-system]\n-requires = [\"setuptools\",\n+requires = [\"setuptools==68.0.0\",\n             \"setuptools_scm>=6.2\",\n             \"cython==0.29.34\",\n             \"oldest-supported-numpy\",\n"
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1",
+  "instance_id": "astropy__astropy-14995"
+}

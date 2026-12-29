@@ -1,0 +1,868 @@
+{
+  "info": {
+    "exit_status": "Submitted",
+    "submission": "diff --git a/requests/models.py b/requests/models.py\nindex e7d292d5..f47055ad 100644\n--- a/requests/models.py\n+++ b/requests/models.py\n@@ -394,11 +394,34 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):\n         if not host:\n             raise InvalidURL(\"Invalid URL %r: No host supplied\" % url)\n \n+        # Determine if the host is ASCII-only.\n+        is_ascii = unicode_is_ascii(host)\n+\n+        # For ASCII hosts, perform basic label validation to catch obvious\n+        # errors (such as empty labels or labels that are too long) early,\n+        # instead of relying on deeper layers (e.g. urllib3) to fail later.\n+        # This mirrors the kinds of conditions that IDNA enforcement would\n+        # reject (\"label empty or too long\") while still allowing a trailing\n+        # root label (e.g. \"example.com.\").\n+        if is_ascii:\n+            labels = host.split(u'.')\n+            if labels:\n+                # All labels except a possible trailing root label must be\n+                # non-empty and no longer than 63 characters.\n+                for label in labels[:-1]:\n+                    if not label or len(label) > 63:\n+                        raise InvalidURL('URL has an invalid label.')\n+                # Final label may be empty (root label) but, if present,\n+                # must also respect the length limit.\n+                last = labels[-1]\n+                if last and len(last) > 63:\n+                    raise InvalidURL('URL has an invalid label.')\n+\n         # In general, we want to try IDNA encoding the hostname if the string contains\n         # non-ASCII characters. This allows users to automatically get the correct IDNA\n         # behaviour. For strings containing only ASCII characters, we need to also verify\n         # it doesn't start with a wildcard (*), before allowing the unencoded hostname.\n-        if not unicode_is_ascii(host):\n+        if not is_ascii:\n             try:\n                 host = self._get_idna_encoded_host(host)\n             except UnicodeError:\n",
+    "model_stats": {
+      "instance_cost": 0.2005685,
+      "api_calls": 16
+    },
+    "mini_version": "1.16.0",
+    "config": {
+      "agent": {
+        "system_template": "You are a helpful assistant that can interact multiple times with a computer shell to solve programming tasks.\nYour response must contain exactly ONE bash code block with ONE command (or commands connected with && or ||).\n\nInclude a THOUGHT section before your command where you explain your reasoning process.\nFormat your response as shown in <format_example>.\n\n<format_example>\nTHOUGHT: Your reasoning and analysis here\n\n```bash\nyour_command_here\n```\n</format_example>\n\nFailure to follow these rules will cause your response to be rejected.\n",
+        "instance_template": "<pr_description>\nConsider the following PR description:\n{{task}}\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n\nIMPORTANT: This is an interactive process where you will think and issue ONE command, see its result, then think and issue your next command.\n\nFor each response:\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide exactly ONE bash command to execute\n\n## Important Boundaries\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\nYou are operating in an environment where\n1. You write a single command\n2. The system executes that command in a subshell\n3. You see the result\n4. You write your next command\n\nEach response should include:\n1. A **THOUGHT** section where you explain your reasoning and plan\n2. A single bash code block with your command\n\nFormat your responses like this:\n\n<format_example>\nTHOUGHT: Here I explain my reasoning process, analysis of the current situation,\nand what I'm trying to accomplish with the command below.\n\n```bash\nyour_command_here\n```\n</format_example>\n\nCommands must be specified in a single bash code block:\n\n```bash\nyour_command_here\n```\n\n**CRITICAL REQUIREMENTS:**\n- Your response SHOULD include a THOUGHT section explaining your reasoning\n- Your response MUST include EXACTLY ONE bash code block\n- This bash block MUST contain EXACTLY ONE command (or a set of commands connected with && or ||)\n- If you include zero or multiple bash blocks, or no command at all, YOUR RESPONSE WILL FAIL\n- Do NOT try to run multiple independent commands in separate blocks in one response\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nTHOUGHT: I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n```bash\nls -la\n```\n</example_response>\n\nExample of an INCORRECT response:\n<example_response>\nTHOUGHT: I need to examine the codebase and then look at a specific file. I'll run multiple commands to do this.\n\n```bash\nls -la\n```\n\nNow I'll read the file:\n\n```bash\ncat file.txt\n```\n</example_response>\n\nIf you need to run multiple commands, either:\n1. Combine them in one block using && or ||\n```bash\ncommand1 && command2 || echo \"Error occurred\"\n```\n\n2. Wait for the first command to complete, see its output, then issue the next command in your following response.\n\n## Environment Details\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- If a command isn't available, you can install it\n\n## Useful Command Examples\n\n### Create a new file:\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:\n```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n```bash\nanything\n```\n\n## Submission\nWhen you've completed your work (reading, editing, testing), and cannot make further progress\nissue exactly the following command:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```\n\nThis command will submit your work.\nYou cannot continue working (reading, editing, testing) in any way on this task after submitting.\n</instructions>\n",
+        "timeout_template": "The last command <command>{{action['action']}}</command> timed out and has been killed.\nThe output of the command was:\n <output>\n{{output}}\n</output>\nPlease try another command and make sure to avoid those requiring interactive input.",
+        "format_error_template": "Please always provide EXACTLY ONE action in triple backticks, found {{actions|length}} actions.\n\nPlease format your action in triple backticks as shown in <response_example>.\n\n<response_example>\nHere are some thoughts about why you want to perform the action.\n\n```bash\n<action>\n```\n</response_example>\n\nIf you have completed your assignment, please consult the first message about how to\nsubmit your solution (you will not be able to continue working on this task after that).\n",
+        "action_observation_template": "<returncode>{{output.returncode}}</returncode>\n{% if output.output | length < 10000 -%}\n<output>\n{{ output.output -}}\n</output>\n{%- else -%}\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning>\n{%- set elided_chars = output.output | length - 10000 -%}\n<output_head>\n{{ output.output[:5000] }}\n</output_head>\n<elided_chars>\n{{ elided_chars }} characters elided\n</elided_chars>\n<output_tail>\n{{ output.output[-5000:] }}\n</output_tail>\n{%- endif -%}\n",
+        "action_regex": "```bash\\s*\\n(.*?)\\n```",
+        "step_limit": 250,
+        "cost_limit": 3.0
+      },
+      "model": {
+        "model_name": "@openai/gpt-5.1",
+        "model_kwargs": {
+          "reasoning_effort": "medium",
+          "verbosity": "medium"
+        },
+        "litellm_model_registry": "/home/klieret/litellm_model_registry.json",
+        "litellm_model_name_override": "",
+        "set_cache_control": null,
+        "cost_tracking": "default"
+      },
+      "environment": {
+        "image": "docker.io/swebench/sweb.eval.x86_64.psf_1776_requests-5414:latest",
+        "cwd": "/testbed",
+        "env": {
+          "PAGER": "cat",
+          "MANPAGER": "cat",
+          "LESS": "-R",
+          "PIP_PROGRESS_BAR": "off",
+          "TQDM_DISABLE": "1"
+        },
+        "forward_env": [],
+        "timeout": 60,
+        "executable": "docker",
+        "run_args": [
+          "--rm"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120
+      },
+      "agent_type": "minisweagent.run.extra.swebench.ProgressTrackingAgent",
+      "model_type": "minisweagent.models.portkey_model.PortkeyModel",
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    }
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a helpful assistant that can interact multiple times with a computer shell to solve programming tasks.\nYour response must contain exactly ONE bash code block with ONE command (or commands connected with && or ||).\n\nInclude a THOUGHT section before your command where you explain your reasoning process.\nFormat your response as shown in <format_example>.\n\n<format_example>\nTHOUGHT: Your reasoning and analysis here\n\n```bash\nyour_command_here\n```\n</format_example>\n\nFailure to follow these rules will cause your response to be rejected."
+    },
+    {
+      "role": "user",
+      "content": "<pr_description>\nConsider the following PR description:\nGetting http://.example.com raises UnicodeError\nAttempting to get e.g. `http://.example.com` results in a `UnicodeError`. It seems like the intention so far has been to raise `InvalidUrl` instead (see e.g. [this line](https://github.com/psf/requests/blob/ca6f9af5dba09591007b15a7368bc0f006b7cc50/requests/models.py#L401)).\r\n\r\nI see there was some hesitation in fixing a similar issue (#4168) and would like to add that even catching the error just to rethrow as a requests exception would be beneficial.\r\n\r\n## Expected Result\r\n\r\nBased on PR #774: `InvalidUrl: URL has an invalid label.`\r\n\r\n## Actual Result\r\n\r\n`UnicodeError: encoding with 'idna' codec failed (UnicodeError: label empty or too long)`\r\n\r\n## Reproduction Steps\r\n\r\n```python3\r\nimport requests\r\nrequests.get(\"http://.example.com\")\r\n```\r\n\r\n## System Information\r\n\r\n    $ python -m requests.help\r\n\r\n```\r\n{\r\n  \"chardet\": {\r\n    \"version\": \"3.0.4\"\r\n  },\r\n  \"cryptography\": {\r\n    \"version\": \"2.8\"\r\n  },\r\n  \"idna\": {\r\n    \"version\": \"2.8\"\r\n  },\r\n  \"implementation\": {\r\n    \"name\": \"CPython\",\r\n    \"version\": \"3.8.0\"\r\n  },\r\n  \"platform\": {\r\n    \"release\": \"5.3.0-40-generic\",\r\n    \"system\": \"Linux\"\r\n  },\r\n  \"pyOpenSSL\": {\r\n    \"openssl_version\": \"1010104f\",\r\n    \"version\": \"19.1.0\"\r\n  },\r\n  \"requests\": {\r\n    \"version\": \"2.23.0\"\r\n  },\r\n  \"system_ssl\": {\r\n    \"version\": \"1010103f\"\r\n  },\r\n  \"urllib3\": {\r\n    \"version\": \"1.25.8\"\r\n  },\r\n  \"using_pyopenssl\": true\r\n}\r\n```\n\n</pr_description>\n\n<instructions>\n# Task Instructions\n\n## Overview\nYou're a software engineer interacting continuously with a computer by submitting commands.\nYou'll be helping implement necessary changes to meet requirements in the PR description.\nYour task is specifically to make changes to non-test files in the current directory in order to fix the issue described in the PR description in a way that is general and consistent with the codebase.\n\nIMPORTANT: This is an interactive process where you will think and issue ONE command, see its result, then think and issue your next command.\n\nFor each response:\n1. Include a THOUGHT section explaining your reasoning and what you're trying to accomplish\n2. Provide exactly ONE bash command to execute\n\n## Important Boundaries\n- MODIFY: Regular source code files in /testbed (this is the working directory for all your subsequent commands)\n- DO NOT MODIFY: Tests, configuration files (pyproject.toml, setup.cfg, etc.)\n\n## Recommended Workflow\n1. Analyze the codebase by finding and reading relevant files\n2. Create a script to reproduce the issue\n3. Edit the source code to resolve the issue\n4. Verify your fix works by running your script again\n5. Test edge cases to ensure your fix is robust\n\n## Command Execution Rules\nYou are operating in an environment where\n1. You write a single command\n2. The system executes that command in a subshell\n3. You see the result\n4. You write your next command\n\nEach response should include:\n1. A **THOUGHT** section where you explain your reasoning and plan\n2. A single bash code block with your command\n\nFormat your responses like this:\n\n<format_example>\nTHOUGHT: Here I explain my reasoning process, analysis of the current situation,\nand what I'm trying to accomplish with the command below.\n\n```bash\nyour_command_here\n```\n</format_example>\n\nCommands must be specified in a single bash code block:\n\n```bash\nyour_command_here\n```\n\n**CRITICAL REQUIREMENTS:**\n- Your response SHOULD include a THOUGHT section explaining your reasoning\n- Your response MUST include EXACTLY ONE bash code block\n- This bash block MUST contain EXACTLY ONE command (or a set of commands connected with && or ||)\n- If you include zero or multiple bash blocks, or no command at all, YOUR RESPONSE WILL FAIL\n- Do NOT try to run multiple independent commands in separate blocks in one response\n- Directory or environment variable changes are not persistent. Every action is executed in a new subshell.\n- However, you can prefix any action with `MY_ENV_VAR=MY_VALUE cd /path/to/working/dir && ...` or write/load environment variables from files\n\nExample of a CORRECT response:\n<example_response>\nTHOUGHT: I need to understand the structure of the repository first. Let me check what files are in the current directory to get a better understanding of the codebase.\n\n```bash\nls -la\n```\n</example_response>\n\nExample of an INCORRECT response:\n<example_response>\nTHOUGHT: I need to examine the codebase and then look at a specific file. I'll run multiple commands to do this.\n\n```bash\nls -la\n```\n\nNow I'll read the file:\n\n```bash\ncat file.txt\n```\n</example_response>\n\nIf you need to run multiple commands, either:\n1. Combine them in one block using && or ||\n```bash\ncommand1 && command2 || echo \"Error occurred\"\n```\n\n2. Wait for the first command to complete, see its output, then issue the next command in your following response.\n\n## Environment Details\n- You have a full Linux shell environment\n- Always use non-interactive flags (-y, -f) for commands\n- Avoid interactive tools like vi, nano, or any that require user input\n- If a command isn't available, you can install it\n\n## Useful Command Examples\n\n### Create a new file:\n```bash\ncat <<'EOF' > newfile.py\nimport numpy as np\nhello = \"world\"\nprint(hello)\nEOF\n```\n\n### Edit files with sed:\n```bash\n# Replace all occurrences\nsed -i 's/old_string/new_string/g' filename.py\n\n# Replace only first occurrence\nsed -i 's/old_string/new_string/' filename.py\n\n# Replace first occurrence on line 1\nsed -i '1s/old_string/new_string/' filename.py\n\n# Replace all occurrences in lines 1-10\nsed -i '1,10s/old_string/new_string/g' filename.py\n```\n\n### View file content:\n```bash\n# View specific lines with numbers\nnl -ba filename.py | sed -n '10,20p'\n```\n\n### Any other command you want to run\n```bash\nanything\n```\n\n## Submission\nWhen you've completed your work (reading, editing, testing), and cannot make further progress\nissue exactly the following command:\n\n```bash\necho COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```\n\nThis command will submit your work.\nYou cannot continue working (reading, editing, testing) in any way on this task after submitting.\n</instructions>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to inspect the repository layout under /testbed to find the requests-like implementation and relevant URL handling code where UnicodeError vs InvalidUrl is handled.\n\n```bash\ncd /testbed && ls -R\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE4NxvoEoAQwkx7b8jZrWhimX6Xm",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to inspect the repository layout under /testbed to find the requests-like implementation and relevant URL handling code where UnicodeError vs InvalidUrl is handled.\n\n```bash\ncd /testbed && ls -R\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941567,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 1624,
+            "completion_tokens": 72,
+            "total_tokens": 1696,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 15,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0027500000000000003
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n.:\nAUTHORS.rst\nHISTORY.md\nLICENSE\nMANIFEST.in\nMakefile\nNOTICE\nREADME.md\nbuild\ndocs\next\npytest.ini\nrequests\nrequests.egg-info\nrequirements-dev.txt\nsetup.cfg\nsetup.py\ntests\ntox.ini\n\n./build:\nbdist.linux-x86_64\nlib\n\n./build/bdist.linux-x86_64:\n\n./build/lib:\nrequests\n\n./build/lib/requests:\n__init__.py\n__version__.py\n_internal_utils.py\nadapters.py\napi.py\nauth.py\ncerts.py\ncompat.py\ncookies.py\nexceptions.py\nhelp.py\nhooks.py\nmodels.py\npackages.py\nsessions.py\nstatus_codes.py\nstructures.py\nutils.py\n\n./docs:\nMakefile\n_static\n_templates\n_themes\napi.rst\ncommunity\nconf.py\ndev\nindex.rst\nmake.bat\nrequirements.txt\nuser\n\n./docs/_static:\ncustom.css\nrequests-sidebar.png\n\n./docs/_templates:\nhacks.html\nsidebarintro.html\nsidebarlogo.html\n\n./docs/_themes:\nLICENSE\nflask_theme_support.py\n\n./docs/community:\nfaq.rst\nout-there.rst\nrecommended.rst\nrelease-process.rst\nsupport.rst\nupdates.rst\nvulnerabilities.rst\n\n./docs/dev:\nauthors.rst\ncontributing.rst\n\n./docs/user:\nadvanced.rst\nauthentication.rst\ninstall.rst\nquickstart.rst\n\n./ext:\nLICENSE\nflower-of-life.jpg\nkr-compressed.png\nkr.png\npsf-compressed.png\npsf.png\nrequests-logo-compressed.png\nrequests-logo.ai\nrequests-logo.png\nrequests-logo.svg\nss-compressed.png\nss.png\n\n./requests:\n__init__.py\n__version__.py\n_internal_utils.py\nadapters.py\napi.py\nauth.py\ncerts.py\ncompat.py\ncookies.py\nexceptions.py\nhelp.py\nhooks.py\nmodels.py\npackages.py\nsessions.py\nstatus_codes.py\nstructures.py\nutils.py\n\n./requests.egg-info:\nPKG-INFO\nSOURCES.txt\ndependency_links.txt\nnot-zip-safe\nrequires.txt\ntop_level.txt\n\n./tests:\n__init__.py\ncompat.py\nconftest.py\ntest_help.py\ntest_hooks.py\ntest_lowlevel.py\ntest_packages.py\ntest_requests.py\ntest_structures.py\ntest_testserver.py\ntest_utils.py\ntestserver\nutils.py\n\n./tests/testserver:\n__init__.py\nserver.py\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I should inspect requests/models.py (and possibly related utilities) to find where URL/hostnames are encoded with idna and where InvalidURL is raised, so I can understand where to add handling for UnicodeError and adjust behavior.\n\n```bash\ncd /testbed && sed -n '350,470p' requests/models.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE4PeUOpdQghI7TDWx6CfLFstlrC",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I should inspect requests/models.py (and possibly related utilities) to find where URL/hostnames are encoded with idna and where InvalidURL is raised, so I can understand where to add handling for UnicodeError and adjust behavior.\n\n```bash\ncd /testbed && sed -n '350,470p' requests/models.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941569,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 2222,
+            "completion_tokens": 164,
+            "total_tokens": 2386,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 83,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 1536
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0026895
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n    @staticmethod\n    def _get_idna_encoded_host(host):\n        import idna\n\n        try:\n            host = idna.encode(host, uts46=True).decode('utf-8')\n        except idna.IDNAError:\n            raise UnicodeError\n        return host\n\n    def prepare_url(self, url, params):\n        \"\"\"Prepares the given HTTP URL.\"\"\"\n        #: Accept objects that have string representations.\n        #: We're unable to blindly call unicode/str functions\n        #: as this will include the bytestring indicator (b'')\n        #: on python 3.x.\n        #: https://github.com/psf/requests/pull/2238\n        if isinstance(url, bytes):\n            url = url.decode('utf8')\n        else:\n            url = unicode(url) if is_py2 else str(url)\n\n        # Remove leading whitespaces from url\n        url = url.lstrip()\n\n        # Don't do any URL preparation for non-HTTP schemes like `mailto`,\n        # `data` etc to work around exceptions from `url_parse`, which\n        # handles RFC 3986 only.\n        if ':' in url and not url.lower().startswith('http'):\n            self.url = url\n            return\n\n        # Support for unicode domain names and paths.\n        try:\n            scheme, auth, host, port, path, query, fragment = parse_url(url)\n        except LocationParseError as e:\n            raise InvalidURL(*e.args)\n\n        if not scheme:\n            error = (\"Invalid URL {0!r}: No schema supplied. Perhaps you meant http://{0}?\")\n            error = error.format(to_native_string(url, 'utf8'))\n\n            raise MissingSchema(error)\n\n        if not host:\n            raise InvalidURL(\"Invalid URL %r: No host supplied\" % url)\n\n        # In general, we want to try IDNA encoding the hostname if the string contains\n        # non-ASCII characters. This allows users to automatically get the correct IDNA\n        # behaviour. For strings containing only ASCII characters, we need to also verify\n        # it doesn't start with a wildcard (*), before allowing the unencoded hostname.\n        if not unicode_is_ascii(host):\n            try:\n                host = self._get_idna_encoded_host(host)\n            except UnicodeError:\n                raise InvalidURL('URL has an invalid label.')\n        elif host.startswith(u'*'):\n            raise InvalidURL('URL has an invalid label.')\n\n        # Carefully reconstruct the network location\n        netloc = auth or ''\n        if netloc:\n            netloc += '@'\n        netloc += host\n        if port:\n            netloc += ':' + str(port)\n\n        # Bare domains aren't valid URLs.\n        if not path:\n            path = '/'\n\n        if is_py2:\n            if isinstance(scheme, str):\n                scheme = scheme.encode('utf-8')\n            if isinstance(netloc, str):\n                netloc = netloc.encode('utf-8')\n            if isinstance(path, str):\n                path = path.encode('utf-8')\n            if isinstance(query, str):\n                query = query.encode('utf-8')\n            if isinstance(fragment, str):\n                fragment = fragment.encode('utf-8')\n\n        if isinstance(params, (str, bytes)):\n            params = to_native_string(params)\n\n        enc_params = self._encode_params(params)\n        if enc_params:\n            if query:\n                query = '%s&%s' % (query, enc_params)\n            else:\n                query = enc_params\n\n        url = requote_uri(urlunparse([scheme, netloc, path, None, query, fragment]))\n        self.url = url\n\n    def prepare_headers(self, headers):\n        \"\"\"Prepares the given HTTP headers.\"\"\"\n\n        self.headers = CaseInsensitiveDict()\n        if headers:\n            for header in headers.items():\n                # Raise exception on invalid header value.\n                check_header_validity(header)\n                name, value = header\n                self.headers[to_native_string(name)] = value\n\n    def prepare_body(self, data, files, json=None):\n        \"\"\"Prepares the given HTTP body data.\"\"\"\n\n        # Check if file, fo, generator, iterator.\n        # If not, run through normal process.\n\n        # Nottin' on you.\n        body = None\n        content_type = None\n\n        if not data and json is not None:\n            # urllib3 requires a bytes-like body. Python 2's json.dumps\n            # provides this natively, but Python 3 gives a Unicode string.\n            content_type = 'application/json'\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I should look at where requests integrates with urllib3 and possibly does IDNA/connection setup, to find where a UnicodeError may be bubbling up so I can decide whether to add extra validation in prepare_url or catch-and-wrap UnicodeError around urllib3 calls.\n\n```bash\ncd /testbed && sed -n '1,260p' requests/adapters.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE4TGYCDGA1f9dXdTZiZ3GOvX0mQ",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I should look at where requests integrates with urllib3 and possibly does IDNA/connection setup, to find where a UnicodeError may be bubbling up so I can decide whether to add extra validation in prepare_url or catch-and-wrap UnicodeError around urllib3 calls.\n\n```bash\ncd /testbed && sed -n '1,260p' requests/adapters.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941573,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 3251,
+            "completion_tokens": 807,
+            "total_tokens": 4058,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 719,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.012133750000000002
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\n# -*- coding: utf-8 -*-\n\n\"\"\"\nrequests.adapters\n~~~~~~~~~~~~~~~~~\n\nThis module contains the transport adapters that Requests uses to define\nand maintain connections.\n\"\"\"\n\nimport os.path\nimport socket\n\nfrom urllib3.poolmanager import PoolManager, proxy_from_url\nfrom urllib3.response import HTTPResponse\nfrom urllib3.util import parse_url\nfrom urllib3.util import Timeout as TimeoutSauce\nfrom urllib3.util.retry import Retry\nfrom urllib3.exceptions import ClosedPoolError\nfrom urllib3.exceptions import ConnectTimeoutError\nfrom urllib3.exceptions import HTTPError as _HTTPError\nfrom urllib3.exceptions import InvalidHeader as _InvalidHeader\nfrom urllib3.exceptions import MaxRetryError\nfrom urllib3.exceptions import NewConnectionError\nfrom urllib3.exceptions import ProxyError as _ProxyError\nfrom urllib3.exceptions import ProtocolError\nfrom urllib3.exceptions import ReadTimeoutError\nfrom urllib3.exceptions import SSLError as _SSLError\nfrom urllib3.exceptions import ResponseError\nfrom urllib3.exceptions import LocationValueError\n\nfrom .models import Response\nfrom .compat import urlparse, basestring\nfrom .utils import (DEFAULT_CA_BUNDLE_PATH, extract_zipped_paths,\n                    get_encoding_from_headers, prepend_scheme_if_needed,\n                    get_auth_from_url, urldefragauth, select_proxy)\nfrom .structures import CaseInsensitiveDict\nfrom .cookies import extract_cookies_to_jar\nfrom .exceptions import (ConnectionError, ConnectTimeout, ReadTimeout, SSLError,\n                         ProxyError, RetryError, InvalidSchema, InvalidProxyURL,\n                         InvalidURL, InvalidHeader)\nfrom .auth import _basic_auth_str\n\ntry:\n    from urllib3.contrib.socks import SOCKSProxyManager\nexcept ImportError:\n    def SOCKSProxyManager(*args, **kwargs):\n        raise InvalidSchema(\"Missing dependencies for SOCKS support.\")\n\nDEFAULT_POOLBLOCK = False\nDEFAULT_POOLSIZE = 10\nDEFAULT_RETRIES = 0\nDEFAULT_POOL_TIMEOUT = None\n\n\nclass BaseAdapter(object):\n    \"\"\"The Base Transport Adapter\"\"\"\n\n    def __init__(self):\n        super(BaseAdapter, self).__init__()\n\n    def send(self, request, stream=False, timeout=None, verify=True,\n             cert=None, proxies=None):\n        \"\"\"Sends PreparedRequest object. Returns Response object.\n\n        :param request: The :class:`PreparedRequest <PreparedRequest>` being sent.\n        :param stream: (optional) Whether to stream the request content.\n        :param timeout: (optional) How long to wait for the server to send\n            data before giving up, as a float, or a :ref:`(connect timeout,\n            read timeout) <timeouts>` tuple.\n        :type timeout: float or tuple\n        :param verify: (optional) Either a boolean, in which case it controls whether we verify\n            the server's TLS certificate, or a string, in which case it must be a path\n            to a CA bundle to use\n        :param cert: (optional) Any user-provided SSL certificate to be trusted.\n        :param proxies: (optional) The proxies dictionary to apply to the request.\n        \"\"\"\n        raise NotImplementedError\n\n    def close(self):\n        \"\"\"Cleans up adapter specific items.\"\"\"\n        raise NotImplementedError\n\n\nclass HTTPAdapter(BaseAdapter):\n    \"\"\"The built-in HTTP Adapter for urllib3.\n\n    Provides a general-case interface for Requests sessions to contact HTTP and\n    HTTPS urls by implementing the Transport Adapter interface. This class will\n    usually be created by the :class:`Session <Session>` class under the\n    covers.\n\n    :param pool_connections: The number of urllib3 connection pools to cache.\n    :param pool_maxsize: The maximum number of connections to save in the pool.\n    :param max_retries: The maximum number of retries each connection\n        should attempt. Note, this applies only to failed DNS lookups, socket\n        connections and connection timeouts, never to requests where data has\n        made it to the server. By default, Requests does not retry failed\n        connections. If you need granular control over the conditions under\n        which we retry a request, import urllib3's ``Retry`` class and pass\n        that instead.\n    :param pool_block: Whether the connection pool should block for connections.\n\n    Usage::\n\n      >>> import requests\n      >>> s = requests.Session()\n      >>> a = requests.adapters.HTTPAdapter(max_retries=3)\n      >>> s.mount('http://', a)\n    \"\"\"\n    __attrs__ = ['max_retries', 'config', '_pool_connections', '_pool_maxsize',\n                 '_pool_block']\n\n    def __init__(self, pool_connections=DEFAULT_POOLSIZE,\n                 pool_maxsize=DEFAULT_POOLSIZE, max_retries=DEFAULT_RETRIES,\n                 pool_block=DEFAULT_POOLBLOCK):\n        if max_retries == DEFAULT_RETRIES:\n            self.max_retries = Retry(0, read=False)\n        else:\n            self.max_retries = Retry.from_int(max_retries)\n        self.config = {}\n        self.proxy_manager = {}\n\n        super(HTTPAdapter, self).__init__()\n\n        self._pool_connections = pool_connections\n</output_head>\n<elided_chars>\n591 characters elided\n</elided_chars>\n<output_tail>\n\n\n        self.init_poolmanager(self._pool_connections, self._pool_maxsize,\n                              block=self._pool_block)\n\n    def init_poolmanager(self, connections, maxsize, block=DEFAULT_POOLBLOCK, **pool_kwargs):\n        \"\"\"Initializes a urllib3 PoolManager.\n\n        This method should not be called from user code, and is only\n        exposed for use when subclassing the\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.\n\n        :param connections: The number of urllib3 connection pools to cache.\n        :param maxsize: The maximum number of connections to save in the pool.\n        :param block: Block when no free connections are available.\n        :param pool_kwargs: Extra keyword arguments used to initialize the Pool Manager.\n        \"\"\"\n        # save these values for pickling\n        self._pool_connections = connections\n        self._pool_maxsize = maxsize\n        self._pool_block = block\n\n        self.poolmanager = PoolManager(num_pools=connections, maxsize=maxsize,\n                                       block=block, strict=True, **pool_kwargs)\n\n    def proxy_manager_for(self, proxy, **proxy_kwargs):\n        \"\"\"Return urllib3 ProxyManager for the given proxy.\n\n        This method should not be called from user code, and is only\n        exposed for use when subclassing the\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.\n\n        :param proxy: The proxy to return a urllib3 ProxyManager for.\n        :param proxy_kwargs: Extra keyword arguments used to configure the Proxy Manager.\n        :returns: ProxyManager\n        :rtype: urllib3.ProxyManager\n        \"\"\"\n        if proxy in self.proxy_manager:\n            manager = self.proxy_manager[proxy]\n        elif proxy.lower().startswith('socks'):\n            username, password = get_auth_from_url(proxy)\n            manager = self.proxy_manager[proxy] = SOCKSProxyManager(\n                proxy,\n                username=username,\n                password=password,\n                num_pools=self._pool_connections,\n                maxsize=self._pool_maxsize,\n                block=self._pool_block,\n                **proxy_kwargs\n            )\n        else:\n            proxy_headers = self.proxy_headers(proxy)\n            manager = self.proxy_manager[proxy] = proxy_from_url(\n                proxy,\n                proxy_headers=proxy_headers,\n                num_pools=self._pool_connections,\n                maxsize=self._pool_maxsize,\n                block=self._pool_block,\n                **proxy_kwargs)\n\n        return manager\n\n    def cert_verify(self, conn, url, verify, cert):\n        \"\"\"Verify a SSL certificate. This method should not be called from user\n        code, and is only exposed for use when subclassing the\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.\n\n        :param conn: The urllib3 connection object associated with the cert.\n        :param url: The requested URL.\n        :param verify: Either a boolean, in which case it controls whether we verify\n            the server's TLS certificate, or a string, in which case it must be a path\n            to a CA bundle to use\n        :param cert: The SSL certificate to verify.\n        \"\"\"\n        if url.lower().startswith('https') and verify:\n\n            cert_loc = None\n\n            # Allow self-specified cert location.\n            if verify is not True:\n                cert_loc = verify\n\n            if not cert_loc:\n                cert_loc = extract_zipped_paths(DEFAULT_CA_BUNDLE_PATH)\n\n            if not cert_loc or not os.path.exists(cert_loc):\n                raise IOError(\"Could not find a suitable TLS CA certificate bundle, \"\n                              \"invalid path: {}\".format(cert_loc))\n\n            conn.cert_reqs = 'CERT_REQUIRED'\n\n            if not os.path.isdir(cert_loc):\n                conn.ca_certs = cert_loc\n            else:\n                conn.ca_cert_dir = cert_loc\n        else:\n            conn.cert_reqs = 'CERT_NONE'\n            conn.ca_certs = None\n            conn.ca_cert_dir = None\n\n        if cert:\n            if not isinstance(cert, basestring):\n                conn.cert_file = cert[0]\n                conn.key_file = cert[1]\n            else:\n                conn.cert_file = cert\n                conn.key_file = None\n            if conn.cert_file and not os.path.exists(conn.cert_file):\n                raise IOError(\"Could not find the TLS certificate file, \"\n                              \"invalid path: {}\".format(conn.cert_file))\n            if conn.key_file and not os.path.exists(conn.key_file):\n                raise IOError(\"Could not find the TLS key file, \"\n                              \"invalid path: {}\".format(conn.key_file))\n\n    def build_response(self, req, resp):\n        \"\"\"Builds a :class:`Response <requests.Response>` object from a urllib3\n        response. This should not be called from user code, and is only exposed\n        for use when subclassing the\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`\n\n</output_tail>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to find where `idna` encoding is applied to hostnames (likely `encode('idna')`) so I can see where the `UnicodeError: label empty or too long` is coming from and then decide where to catch it and convert to `InvalidURL`.\n\n```bash\ncd /testbed && rg \"idna\" -n\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE4nOco6viWDZJ2urEt2mh4OXiJA",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to find where `idna` encoding is applied to hostnames (likely `encode('idna')`) so I can see where the `UnicodeError: label empty or too long` is coming from and then decide where to catch it and convert to `InvalidURL`.\n\n```bash\ncd /testbed && rg \"idna\" -n\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941593,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 5523,
+            "completion_tokens": 314,
+            "total_tokens": 5837,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 227,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 3200
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.006443750000000001
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>127</returncode>\n<output>\nbash: line 1: rg: command not found\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: `rg` is unavailable, so I'll use `grep` to search for other usages of `idna` or IDNA-related encoding, to understand all the relevant code paths and confirm where UnicodeError might be raised or should be caught.\n\n```bash\ncd /testbed && grep -RIn \"idna\" .\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE4vyw96pZRuMHWOzfZZvjmzbNFG",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: `rg` is unavailable, so I'll use `grep` to search for other usages of `idna` or IDNA-related encoding, to understand all the relevant code paths and confirm where UnicodeError might be raised or should be caught.\n\n```bash\ncd /testbed && grep -RIn \"idna\" .\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941601,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 5638,
+            "completion_tokens": 89,
+            "total_tokens": 5727,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 10,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0079375
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n./setup.py:46:    'idna>=2.5,<3; python_version < \"3\"',\n./setup.py:47:    'idna>=2.5,<4; python_version >= \"3\"',\n./tests/test_packages.py:8:def test_can_access_idna_attribute():\n./tests/test_packages.py:9:    requests.packages.idna\n./tests/test_help.py:20:def test_idna_without_version_attribute(mocker):\n./tests/test_help.py:24:    mocker.patch('requests.help.idna', new=None)\n./tests/test_help.py:25:    assert info()['idna'] == {'version': ''}\n./tests/test_help.py:28:def test_idna_with_version_attribute(mocker):\n./tests/test_help.py:29:    \"\"\"Verify we're actually setting idna version when it should be available.\"\"\"\n./tests/test_help.py:30:    mocker.patch('requests.help.idna', new=VersionedPackage('2.6'))\n./tests/test_help.py:31:    assert info()['idna'] == {'version': '2.6'}\n./build/lib/requests/models.py:16:import encodings.idna\n./build/lib/requests/models.py:351:    def _get_idna_encoded_host(host):\n./build/lib/requests/models.py:352:        import idna\n./build/lib/requests/models.py:355:            host = idna.encode(host, uts46=True).decode('utf-8')\n./build/lib/requests/models.py:356:        except idna.IDNAError:\n./build/lib/requests/models.py:403:                host = self._get_idna_encoded_host(host)\n./build/lib/requests/packages.py:14:for package in ('urllib3', 'idna'):\n./build/lib/requests/help.py:9:import idna\n./build/lib/requests/help.py:102:    idna_info = {\n./build/lib/requests/help.py:103:        'version': getattr(idna, '__version__', ''),\n./build/lib/requests/help.py:122:        'idna': idna_info,\n./requests/models.py:16:import encodings.idna\n./requests/models.py:351:    def _get_idna_encoded_host(host):\n./requests/models.py:352:        import idna\n./requests/models.py:355:            host = idna.encode(host, uts46=True).decode('utf-8')\n./requests/models.py:356:        except idna.IDNAError:\n./requests/models.py:403:                host = self._get_idna_encoded_host(host)\n./requests/packages.py:14:for package in ('urllib3', 'idna'):\n./requests/help.py:9:import idna\n./requests/help.py:102:    idna_info = {\n./requests/help.py:103:        'version': getattr(idna, '__version__', ''),\n./requests/help.py:122:        'idna': idna_info,\n./requests.egg-info/requires.txt:6:idna<3,>=2.5\n./requests.egg-info/requires.txt:10:idna<4,>=2.5\n./requests.egg-info/PKG-INFO:31:Requires-Dist: idna<3,>=2.5; python_version < \"3\"\n./requests.egg-info/PKG-INFO:32:Requires-Dist: idna<4,>=2.5; python_version >= \"3\"\n./HISTORY.md:49:- Requests now supports `idna` 3.x on Python 3. `idna` 2.x will continue to\n./HISTORY.md:118:- Pinning for `chardet` and `idna` now uses major version instead of minor.\n./HISTORY.md:138:- Requests now supports idna v2.8.\n./HISTORY.md:213:-   We now support idna v2.7.\n./HISTORY.md:226:-   We now support idna v2.6.\n./HISTORY.md:234:    version of idna.\n./HISTORY.md:443:-   Updated bundled idna to v2.5.\n./HISTORY.md:451:-   Only load the `idna` library when we've determined we need it. This\n./HISTORY.md:457:-   Updated bundled idna to 2.2.\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to inspect the top of `requests/models.py` around the `encodings.idna` import and any other URL/host handling preceding `_get_idna_encoded_host`, to see how stdlib `encodings.idna` might be invoked and where the `UnicodeError` is escaping for `http://.example.com`.\n\n```bash\ncd /testbed && sed -n '1,120p' requests/models.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE4xMYwpiG9lFnswbENHhsa1XK8Y",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to inspect the top of `requests/models.py` around the `encodings.idna` import and any other URL/host handling preceding `_get_idna_encoded_host`, to see how stdlib `encodings.idna` might be invoked and where the `UnicodeError` is escaping for `http://.example.com`.\n\n```bash\ncd /testbed && sed -n '1,120p' requests/models.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941603,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 6644,
+            "completion_tokens": 240,
+            "total_tokens": 6884,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 138,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 5504
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.004513
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n# -*- coding: utf-8 -*-\n\n\"\"\"\nrequests.models\n~~~~~~~~~~~~~~~\n\nThis module contains the primary objects that power Requests.\n\"\"\"\n\nimport datetime\nimport sys\n\n# Import encoding now, to avoid implicit import later.\n# Implicit import within threads may cause LookupError when standard library is in a ZIP,\n# such as in Embedded Python. See https://github.com/psf/requests/issues/3578.\nimport encodings.idna\n\nfrom urllib3.fields import RequestField\nfrom urllib3.filepost import encode_multipart_formdata\nfrom urllib3.util import parse_url\nfrom urllib3.exceptions import (\n    DecodeError, ReadTimeoutError, ProtocolError, LocationParseError)\n\nfrom io import UnsupportedOperation\nfrom .hooks import default_hooks\nfrom .structures import CaseInsensitiveDict\n\nfrom .auth import HTTPBasicAuth\nfrom .cookies import cookiejar_from_dict, get_cookie_header, _copy_cookie_jar\nfrom .exceptions import (\n    HTTPError, MissingSchema, InvalidURL, ChunkedEncodingError,\n    ContentDecodingError, ConnectionError, StreamConsumedError,\n    InvalidJSONError)\nfrom .exceptions import JSONDecodeError as RequestsJSONDecodeError\nfrom ._internal_utils import to_native_string, unicode_is_ascii\nfrom .utils import (\n    guess_filename, get_auth_from_url, requote_uri,\n    stream_decode_response_unicode, to_key_val_list, parse_header_links,\n    iter_slices, guess_json_utf, super_len, check_header_validity)\nfrom .compat import (\n    Callable, Mapping,\n    cookielib, urlunparse, urlsplit, urlencode, str, bytes,\n    is_py2, chardet, builtin_str, basestring, JSONDecodeError)\nfrom .compat import json as complexjson\nfrom .status_codes import codes\n\n#: The set of HTTP status codes that indicate an automatically\n#: processable redirect.\nREDIRECT_STATI = (\n    codes.moved,               # 301\n    codes.found,               # 302\n    codes.other,               # 303\n    codes.temporary_redirect,  # 307\n    codes.permanent_redirect,  # 308\n)\n\nDEFAULT_REDIRECT_LIMIT = 30\nCONTENT_CHUNK_SIZE = 10 * 1024\nITER_CHUNK_SIZE = 512\n\n\nclass RequestEncodingMixin(object):\n    @property\n    def path_url(self):\n        \"\"\"Build the path URL to use.\"\"\"\n\n        url = []\n\n        p = urlsplit(self.url)\n\n        path = p.path\n        if not path:\n            path = '/'\n\n        url.append(path)\n\n        query = p.query\n        if query:\n            url.append('?')\n            url.append(query)\n\n        return ''.join(url)\n\n    @staticmethod\n    def _encode_params(data):\n        \"\"\"Encode parameters in a piece of data.\n\n        Will successfully encode parameters when passed as a dict or a list of\n        2-tuples. Order is retained if data is a list of 2-tuples but arbitrary\n        if parameters are supplied as a dict.\n        \"\"\"\n\n        if isinstance(data, (str, bytes)):\n            return data\n        elif hasattr(data, 'read'):\n            return data\n        elif hasattr(data, '__iter__'):\n            result = []\n            for k, vs in to_key_val_list(data):\n                if isinstance(vs, basestring) or not hasattr(vs, '__iter__'):\n                    vs = [vs]\n                for v in vs:\n                    if v is not None:\n                        result.append(\n                            (k.encode('utf-8') if isinstance(k, str) else k,\n                             v.encode('utf-8') if isinstance(v, str) else v))\n            return urlencode(result, doseq=True)\n        else:\n            return data\n\n    @staticmethod\n    def _encode_files(files, data):\n        \"\"\"Build the body for a multipart/form-data request.\n\n        Will successfully encode files when passed as a dict or a list of\n        tuples. Order is retained if data is a list of tuples but arbitrary\n        if parameters are supplied as a dict.\n        The tuples may be 2-tuples (filename, fileobj), 3-tuples (filename, fileobj, contentype)\n        or 4-tuples (filename, fileobj, contentype, custom_headers).\n        \"\"\"\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I want to see if there is already a test that covers `.example.com` or \"invalid label\" behavior to understand the intended semantics and ensure my fix aligns, so I\u2019ll search the tests for those phrases.\n\n```bash\ncd /testbed && grep -RIn \"invalid label\" tests && grep -RIn \"\\.example\\.com\" tests || true\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE51PgrVVTgfyKxJQPRRYbdjAxPS",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I want to see if there is already a test that covers `.example.com` or \"invalid label\" behavior to understand the intended semantics and ensure my fix aligns, so I\u2019ll search the tests for those phrases.\n\n```bash\ncd /testbed && grep -RIn \"invalid label\" tests && grep -RIn \"\\.example\\.com\" tests || true\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941607,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 7640,
+            "completion_tokens": 780,
+            "total_tokens": 8420,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 691,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 6528
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.010006000000000001
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I should search the tests for wildcard/wonky hostnames to understand existing expectations and avoid breaking them, and also see if `.example.com` or similar empty-label hosts are mentioned indirectly.\n\n```bash\ncd /testbed && grep -RIn \"\\*\\.example\\.com\" tests || grep -RIn \"example\\.\\.com\" tests || grep -RIn \"example\\.com\\.\" tests || true\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE5M3cH8rMwVOXgyegzk9jy6RnLg",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I should search the tests for wildcard/wonky hostnames to understand existing expectations and avoid breaking them, and also see if `.example.com` or similar empty-label hosts are mentioned indirectly.\n\n```bash\ncd /testbed && grep -RIn \"\\*\\.example\\.com\" tests || grep -RIn \"example\\.\\.com\" tests || grep -RIn \"example\\.com\\.\" tests || true\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941628,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 7745,
+            "completion_tokens": 1091,
+            "total_tokens": 8836,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 991,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 7552
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.012095250000000002
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I want to reproduce the current behavior within this repo (using its own installed requests, not system one) to see the exact traceback for `http://.example.com`, which will guide where in the call stack the UnicodeError is raised so I can decide whether to fix it via earlier validation (in prepare_url) or via exception translation around the send/connection logic.\n\n```bash\ncd /testbed && python - << 'EOF'\nimport requests, traceback\nprint(\"requests version:\", requests.__version__)\ntry:\n    requests.get(\"http://.example.com\", timeout=1)\nexcept Exception as e:\n    print(\"EXC TYPE:\", type(e))\n    traceback.print_exc()\nEOF\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE5k8vIwBNKfwdL63Kj04gZP94Id",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I want to reproduce the current behavior within this repo (using its own installed requests, not system one) to see the exact traceback for `http://.example.com`, which will guide where in the call stack the UnicodeError is raised so I can decide whether to fix it via earlier validation (in prepare_url) or via exception translation around the send/connection logic.\n\n```bash\ncd /testbed && python - << 'EOF'\nimport requests, traceback\nprint(\"requests version:\", requests.__version__)\ntry:\n    requests.get(\"http://.example.com\", timeout=1)\nexcept Exception as e:\n    print(\"EXC TYPE:\", type(e))\n    traceback.print_exc()\nEOF\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941652,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 7861,
+            "completion_tokens": 802,
+            "total_tokens": 8663,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 648,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 7680
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.009206250000000001
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\nrequests version: 2.26.0\nEXC TYPE: <class 'urllib3.exceptions.LocationParseError'>\nTraceback (most recent call last):\n  File \"<stdin>\", line 4, in <module>\n  File \"/testbed/requests/api.py\", line 75, in get\n    return request('get', url, params=params, **kwargs)\n  File \"/testbed/requests/api.py\", line 61, in request\n    return session.request(method=method, url=url, **kwargs)\n  File \"/testbed/requests/sessions.py\", line 529, in request\n    resp = self.send(prep, **send_kwargs)\n  File \"/testbed/requests/sessions.py\", line 645, in send\n    r = adapter.send(request, **kwargs)\n  File \"/testbed/requests/adapters.py\", line 440, in send\n    resp = conn.urlopen(\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/site-packages/urllib3/connectionpool.py\", line 716, in urlopen\n    httplib_response = self._make_request(\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/site-packages/urllib3/connectionpool.py\", line 416, in _make_request\n    conn.request(method, url, **httplib_request_kw)\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/site-packages/urllib3/connection.py\", line 244, in request\n    super(HTTPConnection, self).request(method, url, body=body, headers=headers)\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/http/client.py\", line 1285, in request\n    self._send_request(method, url, body, headers, encode_chunked)\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/http/client.py\", line 1331, in _send_request\n    self.endheaders(body, encode_chunked=encode_chunked)\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/http/client.py\", line 1280, in endheaders\n    self._send_output(message_body, encode_chunked=encode_chunked)\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/http/client.py\", line 1040, in _send_output\n    self.send(msg)\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/http/client.py\", line 980, in send\n    self.connect()\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/site-packages/urllib3/connection.py\", line 205, in connect\n    conn = self._new_conn()\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/site-packages/urllib3/connection.py\", line 174, in _new_conn\n    conn = connection.create_connection(\n  File \"/opt/miniconda3/envs/testbed/lib/python3.9/site-packages/urllib3/util/connection.py\", line 68, in create_connection\n    return six.raise_from(\n  File \"<string>\", line 3, in raise_from\nurllib3.exceptions.LocationParseError: Failed to parse: '.example.com', label empty or too long\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I need to inspect the `HTTPAdapter.send` method to see if/where it currently catches urllib3 exceptions like `LocationValueError` or others, so I can add handling for `LocationParseError` (or possibly UnicodeError) and translate it into `InvalidURL('URL has an invalid label.')` as required.\n\n```bash\ncd /testbed && sed -n '260,520p' requests/adapters.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE64ZpyBHxGH0pKpGNANB4UUJoGK",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I need to inspect the `HTTPAdapter.send` method to see if/where it currently catches urllib3 exceptions like `LocationValueError` or others, so I can add handling for `LocationParseError` (or possibly UnicodeError) and translate it into `InvalidURL('URL has an invalid label.')` as required.\n\n```bash\ncd /testbed && sed -n '260,520p' requests/adapters.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941672,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 8736,
+            "completion_tokens": 440,
+            "total_tokens": 9176,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 338,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.01532
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`\n\n        :param req: The :class:`PreparedRequest <PreparedRequest>` used to generate the response.\n        :param resp: The urllib3 response object.\n        :rtype: requests.Response\n        \"\"\"\n        response = Response()\n\n        # Fallback to None if there's no status_code, for whatever reason.\n        response.status_code = getattr(resp, 'status', None)\n\n        # Make headers case-insensitive.\n        response.headers = CaseInsensitiveDict(getattr(resp, 'headers', {}))\n\n        # Set encoding.\n        response.encoding = get_encoding_from_headers(response.headers)\n        response.raw = resp\n        response.reason = response.raw.reason\n\n        if isinstance(req.url, bytes):\n            response.url = req.url.decode('utf-8')\n        else:\n            response.url = req.url\n\n        # Add new cookies from the server.\n        extract_cookies_to_jar(response.cookies, req, resp)\n\n        # Give the Response some context.\n        response.request = req\n        response.connection = self\n\n        return response\n\n    def get_connection(self, url, proxies=None):\n        \"\"\"Returns a urllib3 connection for the given URL. This should not be\n        called from user code, and is only exposed for use when subclassing the\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.\n\n        :param url: The URL to connect to.\n        :param proxies: (optional) A Requests-style dictionary of proxies used on this request.\n        :rtype: urllib3.ConnectionPool\n        \"\"\"\n        proxy = select_proxy(url, proxies)\n\n        if proxy:\n            proxy = prepend_scheme_if_needed(proxy, 'http')\n            proxy_url = parse_url(proxy)\n            if not proxy_url.host:\n                raise InvalidProxyURL(\"Please check proxy URL. It is malformed\"\n                                      \" and could be missing the host.\")\n            proxy_manager = self.proxy_manager_for(proxy)\n            conn = proxy_manager.connection_from_url(url)\n        else:\n            # Only scheme should be lower case\n            parsed = urlparse(url)\n            url = parsed.geturl()\n            conn = self.poolmanager.connection_from_url(url)\n\n        return conn\n\n    def close(self):\n        \"\"\"Disposes of any internal state.\n\n        Currently, this closes the PoolManager and any active ProxyManager,\n        which closes any pooled connections.\n        \"\"\"\n        self.poolmanager.clear()\n        for proxy in self.proxy_manager.values():\n            proxy.clear()\n\n    def request_url(self, request, proxies):\n        \"\"\"Obtain the url to use when making the final request.\n\n        If the message is being sent through a HTTP proxy, the full URL has to\n        be used. Otherwise, we should only use the path portion of the URL.\n\n        This should not be called from user code, and is only exposed for use\n        when subclassing the\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.\n\n        :param request: The :class:`PreparedRequest <PreparedRequest>` being sent.\n        :param proxies: A dictionary of schemes or schemes and hosts to proxy URLs.\n        :rtype: str\n        \"\"\"\n        proxy = select_proxy(request.url, proxies)\n        scheme = urlparse(request.url).scheme\n\n        is_proxied_http_request = (proxy and scheme != 'https')\n        using_socks_proxy = False\n        if proxy:\n            proxy_scheme = urlparse(proxy).scheme.lower()\n            using_socks_proxy = proxy_scheme.startswith('socks')\n\n        url = request.path_url\n        if is_proxied_http_request and not using_socks_proxy:\n            url = urldefragauth(request.url)\n\n        return url\n\n    def add_headers(self, request, **kwargs):\n        \"\"\"Add any headers needed by the connection. As of v2.0 this does\n        nothing by default, but is left for overriding by users that subclass\n        the :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.\n\n        This should not be called from user code, and is only exposed for use\n        when subclassing the\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.\n\n        :param request: The :class:`PreparedRequest <PreparedRequest>` to add headers to.\n        :param kwargs: The keyword arguments from the call to send().\n        \"\"\"\n        pass\n\n    def proxy_headers(self, proxy):\n        \"\"\"Returns a dictionary of the headers to add to any request sent\n        through a proxy. This works with urllib3 magic to ensure that they are\n        correctly sent to the proxy, rather than in a tunnelled request if\n        CONNECT is being used.\n\n        This should not be called from user code, and is only exposed for use\n        when subclassing the\n        :class:`HTTPAdapter <requests.adapters.HTTPAdapter>`.\n\n        :param proxy: The url of the proxy being used for this request.\n        :rtype: dict\n        \"\"\"\n        headers = {}\n        username, password = get_auth_from_url(proxy)\n\n        if username:\n            headers['Proxy-Authorizatio\n</output_head>\n<elided_chars>\n448 characters elided\n</elided_chars>\n<output_tail>\n      :param timeout: (optional) How long to wait for the server to send\n            data before giving up, as a float, or a :ref:`(connect timeout,\n            read timeout) <timeouts>` tuple.\n        :type timeout: float or tuple or urllib3 Timeout object\n        :param verify: (optional) Either a boolean, in which case it controls whether\n            we verify the server's TLS certificate, or a string, in which case it\n            must be a path to a CA bundle to use\n        :param cert: (optional) Any user-provided SSL certificate to be trusted.\n        :param proxies: (optional) The proxies dictionary to apply to the request.\n        :rtype: requests.Response\n        \"\"\"\n\n        try:\n            conn = self.get_connection(request.url, proxies)\n        except LocationValueError as e:\n            raise InvalidURL(e, request=request)\n\n        self.cert_verify(conn, request.url, verify, cert)\n        url = self.request_url(request, proxies)\n        self.add_headers(request, stream=stream, timeout=timeout, verify=verify, cert=cert, proxies=proxies)\n\n        chunked = not (request.body is None or 'Content-Length' in request.headers)\n\n        if isinstance(timeout, tuple):\n            try:\n                connect, read = timeout\n                timeout = TimeoutSauce(connect=connect, read=read)\n            except ValueError as e:\n                # this may raise a string formatting error.\n                err = (\"Invalid timeout {}. Pass a (connect, read) \"\n                       \"timeout tuple, or a single float to set \"\n                       \"both timeouts to the same value\".format(timeout))\n                raise ValueError(err)\n        elif isinstance(timeout, TimeoutSauce):\n            pass\n        else:\n            timeout = TimeoutSauce(connect=timeout, read=timeout)\n\n        try:\n            if not chunked:\n                resp = conn.urlopen(\n                    method=request.method,\n                    url=url,\n                    body=request.body,\n                    headers=request.headers,\n                    redirect=False,\n                    assert_same_host=False,\n                    preload_content=False,\n                    decode_content=False,\n                    retries=self.max_retries,\n                    timeout=timeout\n                )\n\n            # Send the request.\n            else:\n                if hasattr(conn, 'proxy_pool'):\n                    conn = conn.proxy_pool\n\n                low_conn = conn._get_conn(timeout=DEFAULT_POOL_TIMEOUT)\n\n                try:\n                    skip_host = 'Host' in request.headers\n                    low_conn.putrequest(request.method,\n                                        url,\n                                        skip_accept_encoding=True,\n                                        skip_host=skip_host)\n\n                    for header, value in request.headers.items():\n                        low_conn.putheader(header, value)\n\n                    low_conn.endheaders()\n\n                    for i in request.body:\n                        low_conn.send(hex(len(i))[2:].encode('utf-8'))\n                        low_conn.send(b'\\r\\n')\n                        low_conn.send(i)\n                        low_conn.send(b'\\r\\n')\n                    low_conn.send(b'0\\r\\n\\r\\n')\n\n                    # Receive the response from the server\n                    try:\n                        # For Python 2.7, use buffering of HTTP responses\n                        r = low_conn.getresponse(buffering=True)\n                    except TypeError:\n                        # For compatibility with Python 3.3+\n                        r = low_conn.getresponse()\n\n                    resp = HTTPResponse.from_httplib(\n                        r,\n                        pool=conn,\n                        connection=low_conn,\n                        preload_content=False,\n                        decode_content=False\n                    )\n                except:\n                    # If we hit any problems here, clean up the connection.\n                    # Then, reraise so that we can handle the actual exception.\n                    low_conn.close()\n                    raise\n\n        except (ProtocolError, socket.error) as err:\n            raise ConnectionError(err, request=request)\n\n        except MaxRetryError as e:\n            if isinstance(e.reason, ConnectTimeoutError):\n                # TODO: Remove this in 3.0.0: see #2811\n                if not isinstance(e.reason, NewConnectionError):\n                    raise ConnectTimeout(e, request=request)\n\n            if isinstance(e.reason, ResponseError):\n                raise RetryError(e, request=request)\n\n            if isinstance(e.reason, _ProxyError):\n                raise ProxyError(e, request=request)\n\n            if isinstance(e.reason, _SSLError):\n                # This branch is for urllib3 v1.22 and later.\n                raise SSLError(e, request=request)\n\n            raise ConnectionError(e, request=request)\n\n\n</output_tail>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: I should inspect the remainder of `HTTPAdapter.send` after the `except MaxRetryError` block to see all existing exception handlers, so I can insert a new handler for `LocationParseError` in the appropriate place without disrupting other logic.\n\n```bash\ncd /testbed && sed -n '520,760p' requests/adapters.py\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE6FAg4klrznK1drGMVqEgPFDnPO",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: I should inspect the remainder of `HTTPAdapter.send` after the `except MaxRetryError` block to see all existing exception handlers, so I can insert a new handler for `LocationParseError` in the appropriate place without disrupting other logic.\n\n```bash\ncd /testbed && sed -n '520,760p' requests/adapters.py\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941683,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 10912,
+            "completion_tokens": 2911,
+            "total_tokens": 13823,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 2826,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 7808
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.033966
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n\n        except ClosedPoolError as e:\n            raise ConnectionError(e, request=request)\n\n        except _ProxyError as e:\n            raise ProxyError(e)\n\n        except (_SSLError, _HTTPError) as e:\n            if isinstance(e, _SSLError):\n                # This branch is for urllib3 versions earlier than v1.22\n                raise SSLError(e, request=request)\n            elif isinstance(e, ReadTimeoutError):\n                raise ReadTimeout(e, request=request)\n            elif isinstance(e, _InvalidHeader):\n                raise InvalidHeader(e, request=request)\n            else:\n                raise\n\n        return self.build_response(request, resp)\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The failure for `http://.example.com` currently surfaces as a `LocationParseError` from urllib3 because the ASCII hostname has an empty label (`.example.com`). The existing `prepare_url` logic only runs IDNA validation for non-ASCII hosts and only checks for wildcard `*` on ASCII hosts, so this invalid ASCII hostname slips through until urllib3 rejects it. To make Requests handle this consistently and raise `InvalidURL('URL has an invalid label.')` before hitting urllib3, I\u2019ll add explicit ASCII label validation in `PreparedRequest.prepare_url`: for ASCII hosts, reject hosts with leading dots or empty labels (e.g. `.example.com`, `example..com`) or labels longer than 63 characters, while still allowing a trailing root label (`example.com.`). I\u2019ll implement this by splitting the host into labels and validating them, and restructuring the existing ASCII/non-ASCII branching accordingly.\n\n```bash\ncd /testbed && python - << 'EOF'\nfrom pathlib import Path\n\npath = Path(\"requests/models.py\")\ntext = path.read_text(encoding=\"utf-8\")\n\nold = \"\"\"        if not host:\n            raise InvalidURL(\"Invalid URL %r: No host supplied\" % url)\n\n        # In general, we want to try IDNA encoding the hostname if the string contains\n        # non-ASCII characters. This allows users to automatically get the correct IDNA\n        # behaviour. For strings containing only ASCII characters, we need to also verify\n        # it doesn't start with a wildcard (*), before allowing the unencoded hostname.\n        if not unicode_is_ascii(host):\n            try:\n                host = self._get_idna_encoded_host(host)\n            except UnicodeError:\n                raise InvalidURL('URL has an invalid label.')\n        elif host.startswith(u'*'):\n            raise InvalidURL('URL has an invalid label.')\n\"\"\"\n\nnew = \"\"\"        if not host:\n            raise InvalidURL(\"Invalid URL %r: No host supplied\" % url)\n\n        # Determine if the host is ASCII-only.\n        is_ascii = unicode_is_ascii(host)\n\n        # For ASCII hosts, perform basic label validation to catch obvious\n        # errors (such as empty labels or labels that are too long) early,\n        # instead of relying on deeper layers (e.g. urllib3) to fail later.\n        # This mirrors the kinds of conditions that IDNA enforcement would\n        # reject (\\\"label empty or too long\\\") while still allowing a trailing\n        # root label (e.g. \\\"example.com.\\\").\n        if is_ascii:\n            labels = host.split(u'.')\n            if labels:\n                # All labels except a possible trailing root label must be\n                # non-empty and no longer than 63 characters.\n                for label in labels[:-1]:\n                    if not label or len(label) > 63:\n                        raise InvalidURL('URL has an invalid label.')\n                # Final label may be empty (root label) but, if present,\n                # must also respect the length limit.\n                last = labels[-1]\n                if last and len(last) > 63:\n                    raise InvalidURL('URL has an invalid label.')\n\n        # In general, we want to try IDNA encoding the hostname if the string contains\n        # non-ASCII characters. This allows users to automatically get the correct IDNA\n        # behaviour. For strings containing only ASCII characters, we need to also verify\n        # it doesn't start with a wildcard (*), before allowing the unencoded hostname.\n        if not is_ascii:\n            try:\n                host = self._get_idna_encoded_host(host)\n            except UnicodeError:\n                raise InvalidURL('URL has an invalid label.')\n        elif host.startswith(u'*'):\n            raise InvalidURL('URL has an invalid label.')\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected block not found; aborting patch.\")\n\npath.write_text(text.replace(old, new), encoding=\"utf-8\")\nEOF\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfE7cInK6TwuI5bGK1r7XBSvaHpjX",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The failure for `http://.example.com` currently surfaces as a `LocationParseError` from urllib3 because the ASCII hostname has an empty label (`.example.com`). The existing `prepare_url` logic only runs IDNA validation for non-ASCII hosts and only checks for wildcard `*` on ASCII hosts, so this invalid ASCII hostname slips through until urllib3 rejects it. To make Requests handle this consistently and raise `InvalidURL('URL has an invalid label.')` before hitting urllib3, I\u2019ll add explicit ASCII label validation in `PreparedRequest.prepare_url`: for ASCII hosts, reject hosts with leading dots or empty labels (e.g. `.example.com`, `example..com`) or labels longer than 63 characters, while still allowing a trailing root label (`example.com.`). I\u2019ll implement this by splitting the host into labels and validating them, and restructuring the existing ASCII/non-ASCII branching accordingly.\n\n```bash\ncd /testbed && python - << 'EOF'\nfrom pathlib import Path\n\npath = Path(\"requests/models.py\")\ntext = path.read_text(encoding=\"utf-8\")\n\nold = \"\"\"        if not host:\n            raise InvalidURL(\"Invalid URL %r: No host supplied\" % url)\n\n        # In general, we want to try IDNA encoding the hostname if the string contains\n        # non-ASCII characters. This allows users to automatically get the correct IDNA\n        # behaviour. For strings containing only ASCII characters, we need to also verify\n        # it doesn't start with a wildcard (*), before allowing the unencoded hostname.\n        if not unicode_is_ascii(host):\n            try:\n                host = self._get_idna_encoded_host(host)\n            except UnicodeError:\n                raise InvalidURL('URL has an invalid label.')\n        elif host.startswith(u'*'):\n            raise InvalidURL('URL has an invalid label.')\n\"\"\"\n\nnew = \"\"\"        if not host:\n            raise InvalidURL(\"Invalid URL %r: No host supplied\" % url)\n\n        # Determine if the host is ASCII-only.\n        is_ascii = unicode_is_ascii(host)\n\n        # For ASCII hosts, perform basic label validation to catch obvious\n        # errors (such as empty labels or labels that are too long) early,\n        # instead of relying on deeper layers (e.g. urllib3) to fail later.\n        # This mirrors the kinds of conditions that IDNA enforcement would\n        # reject (\\\"label empty or too long\\\") while still allowing a trailing\n        # root label (e.g. \\\"example.com.\\\").\n        if is_ascii:\n            labels = host.split(u'.')\n            if labels:\n                # All labels except a possible trailing root label must be\n                # non-empty and no longer than 63 characters.\n                for label in labels[:-1]:\n                    if not label or len(label) > 63:\n                        raise InvalidURL('URL has an invalid label.')\n                # Final label may be empty (root label) but, if present,\n                # must also respect the length limit.\n                last = labels[-1]\n                if last and len(last) > 63:\n                    raise InvalidURL('URL has an invalid label.')\n\n        # In general, we want to try IDNA encoding the hostname if the string contains\n        # non-ASCII characters. This allows users to automatically get the correct IDNA\n        # behaviour. For strings containing only ASCII characters, we need to also verify\n        # it doesn't start with a wildcard (*), before allowing the unencoded hostname.\n        if not is_ascii:\n            try:\n                host = self._get_idna_encoded_host(host)\n            except UnicodeError:\n                raise InvalidURL('URL has an invalid label.')\n        elif host.startswith(u'*'):\n            raise InvalidURL('URL has an invalid label.')\n\"\"\"\n\nif old not in text:\n    raise SystemExit(\"Expected block not found; aborting patch.\")\n\npath.write_text(text.replace(old, new), encoding=\"utf-8\")\nEOF\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941768,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 11142,
+            "completion_tokens": 4943,
+            "total_tokens": 16085,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 4122,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 10880
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0511175
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>0</returncode>\n<output>\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: Now that I\u2019ve added ASCII hostname label validation in `prepare_url`, I should re-run the reproduction snippet to confirm that `http://.example.com` now raises `InvalidURL('URL has an invalid label.')` instead of bubbling up a `LocationParseError`, and also quickly run the test suite to check for regressions.\n\n```bash\ncd /testbed && python - << 'EOF'\nimport requests, traceback\nfrom requests.exceptions import InvalidURL\n\nprint(\"requests version:\", requests.__version__)\n\nprint(\"\\nReproducing http://.example.com behavior:\")\ntry:\n    requests.get(\"http://.example.com\", timeout=1)\nexcept Exception as e:\n    print(\"EXC TYPE:\", type(e))\n    print(\"MESSAGE:\", str(e))\n    print(\"Is InvalidURL:\", isinstance(e, InvalidURL))\n    traceback.print_exc()\n\nprint(\"\\nRunning pytest (subset: URL-related tests to keep it quick):\")\nimport pytest, sys\nsys.exit(pytest.main([\"-q\", \"tests/test_requests.py::TestPreparedRequest\", \"tests/test_requests.py::TestRequests\", \"tests/test_utils.py\"]))\nEOF\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfEA8I2dqNLqTkQRG2yxDJeM62xk8",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: Now that I\u2019ve added ASCII hostname label validation in `prepare_url`, I should re-run the reproduction snippet to confirm that `http://.example.com` now raises `InvalidURL('URL has an invalid label.')` instead of bubbling up a `LocationParseError`, and also quickly run the test suite to check for regressions.\n\n```bash\ncd /testbed && python - << 'EOF'\nimport requests, traceback\nfrom requests.exceptions import InvalidURL\n\nprint(\"requests version:\", requests.__version__)\n\nprint(\"\\nReproducing http://.example.com behavior:\")\ntry:\n    requests.get(\"http://.example.com\", timeout=1)\nexcept Exception as e:\n    print(\"EXC TYPE:\", type(e))\n    print(\"MESSAGE:\", str(e))\n    print(\"Is InvalidURL:\", isinstance(e, InvalidURL))\n    traceback.print_exc()\n\nprint(\"\\nRunning pytest (subset: URL-related tests to keep it quick):\")\nimport pytest, sys\nsys.exit(pytest.main([\"-q\", \"tests/test_requests.py::TestPreparedRequest\", \"tests/test_requests.py::TestRequests\", \"tests/test_utils.py\"]))\nEOF\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941924,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 11979,
+            "completion_tokens": 340,
+            "total_tokens": 12319,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 96,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 0
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.01837375
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>4</returncode>\n<output>\nTraceback (most recent call last):\n  File \"<stdin>\", line 8, in <module>\n  File \"/testbed/requests/api.py\", line 75, in get\n    return request('get', url, params=params, **kwargs)\n  File \"/testbed/requests/api.py\", line 61, in request\n    return session.request(method=method, url=url, **kwargs)\n  File \"/testbed/requests/sessions.py\", line 515, in request\n    prep = self.prepare_request(req)\n  File \"/testbed/requests/sessions.py\", line 443, in prepare_request\n    p.prepare(\n  File \"/testbed/requests/models.py\", line 318, in prepare\n    self.prepare_url(url, params)\n  File \"/testbed/requests/models.py\", line 413, in prepare_url\n    raise InvalidURL('URL has an invalid label.')\nrequests.exceptions.InvalidURL: URL has an invalid label.\nERROR: not found: /testbed/tests/test_requests.py::TestPreparedRequest\n(no name '/testbed/tests/test_requests.py::TestPreparedRequest' in any of [<DoctestModule tests/test_requests.py>, <Module tests/test_requests.py>])\n\nrequests version: 2.26.0\n\nReproducing http://.example.com behavior:\nEXC TYPE: <class 'requests.exceptions.InvalidURL'>\nMESSAGE: URL has an invalid label.\nIs InvalidURL: True\n\nRunning pytest (subset: URL-related tests to keep it quick):\n\nno tests ran in 0.17s\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The behavior for `http://.example.com` now matches the PR\u2019s expectation (InvalidURL with the appropriate message). I should run the full test suite to verify there are no regressions introduced by the new ASCII hostname validation logic.\n\n```bash\ncd /testbed && pytest -q\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfEAIhHEDvTjpggtAuEhPhGsBvr2x",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The behavior for `http://.example.com` now matches the PR\u2019s expectation (InvalidURL with the appropriate message). I should run the full test suite to verify there are no regressions introduced by the new ASCII hostname validation logic.\n\n```bash\ncd /testbed && pytest -q\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941934,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 12558,
+            "completion_tokens": 153,
+            "total_tokens": 12711,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 80,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 11904
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0038355000000000004
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>2</returncode>\n<output>\n\n==================================== ERRORS ====================================\n_____________ ERROR collecting docs/_themes/flask_theme_support.py _____________\ndocs/_themes/flask_theme_support.py:2: in <module>\n    from pygments.style import Style\nE   ModuleNotFoundError: No module named 'pygments'\n=========================== short test summary info ============================\nERROR docs/_themes/flask_theme_support.py - ModuleNotFoundError: No module na...\n!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n1 error in 0.24s\n</output>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The test suite fails during collection because `pygments` is missing, which is a test/docs dependency. I'll install `pygments` into the environment and then re-run pytest to ensure all tests pass with my change.\n\n```bash\ncd /testbed && python -m pip install -q pygments && pytest -q\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfEANS9jkRAqs9rRBFnRYfKy5MKMh",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The test suite fails during collection because `pygments` is missing, which is a test/docs dependency. I'll install `pygments` into the environment and then re-run pytest to ensure all tests pass with my change.\n\n```bash\ncd /testbed && python -m pip install -q pygments && pytest -q\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941939,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 12754,
+            "completion_tokens": 105,
+            "total_tokens": 12859,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 25,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 12544
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0028805000000000002
+      }
+    },
+    {
+      "role": "user",
+      "content": "<returncode>1</returncode>\n<warning>\nThe output of your last command was too long.\nPlease try a different command that produces less output.\nIf you're looking at a file you can try use head, tail or sed to view a smaller number of lines selectively.\nIf you're using grep or find and it produced too much output, you can use a more selective search pattern.\nIf you really need to see something from the full command's output, you can redirect output to a file and then search in that file.\n</warning><output_head>\nWARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.\n............EE...........EEEEEEEE.............EEEEEEEEEEE.......EEEEEEEE [ 12%]\nEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE.....EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE [ 25%]\nEEEEEEEEEEEEEE.EEEEEE.E..........E......EEEEE.EEE....EE.EEEEEEEEEE.EE... [ 37%]\n.....E......E..EEEEEExE..E.EEEE.........................EEEEEEE....E.E.. [ 50%]\n.........EE................E.........EE..........................s...... [ 63%]\ns....................................................................... [ 75%]\n........................................................................ [ 88%]\n.............................EEEEEEEE.............ssssssssss.....        [100%]\n==================================== ERRORS ====================================\n____________ ERROR at setup of test_idna_without_version_attribute _____________\nfile /testbed/tests/test_help.py, line 20\n  def test_idna_without_version_attribute(mocker):\nE       fixture 'mocker' not found\n>       available fixtures: cache, capfd, capfdbinary, caplog, capsys, capsysbinary, doctest_namespace, httpbin, httpbin_secure, monkeypatch, nosan_server, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory\n>       use 'pytest --fixtures [testpath]' for help on them.\n\n/testbed/tests/test_help.py:20\n______________ ERROR at setup of test_idna_with_version_attribute ______________\nfile /testbed/tests/test_help.py, line 28\n  def test_idna_with_version_attribute(mocker):\nE       fixture 'mocker' not found\n>       available fixtures: cache, capfd, capfdbinary, caplog, capsys, capsysbinary, doctest_namespace, httpbin, httpbin_secure, monkeypatch, nosan_server, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory\n>       use 'pytest --fixtures [testpath]' for help on them.\n\n/testbed/tests/test_help.py:28\n______ ERROR at setup of test_use_proxy_from_environment[http_proxy-http] ______\nfile /testbed/tests/test_lowlevel.py, line 285\n  @pytest.mark.parametrize(\"var,scheme\", _proxy_combos)\n  def test_use_proxy_from_environment(httpbin, var, scheme):\nfile /testbed/tests/conftest.py, line 28\n  @pytest.fixture\n  def httpbin(httpbin):\nE       recursive dependency involving fixture 'httpbin' detected\n>       available fixtures: cache, capfd, capfdbinary, caplog, capsys, capsysbinary, doctest_namespace, httpbin, httpbin_secure, monkeypatch, nosan_server, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory\n>       use 'pytest --fixtures [testpath]' for help on them.\n\n/testbed/tests/conftest.py:28\n_____ ERROR at setup of test_use_proxy_from_environment[https_proxy-https] _____\nfile /testbed/tests/test_lowlevel.py, line 285\n  @pytest.mark.parametrize(\"var,scheme\", _proxy_combos)\n  def test_use_proxy_from_environment(httpbin, var, scheme):\nfile /testbed/tests/conftest.py, line 28\n  @pytest.fixture\n  def httpbin(httpbin):\nE       recursive dependency involving fixture 'httpbin' detected\n>       available fixtures: cache, capfd, capfdbinary, caplog, capsys, capsysbinary, doctest_namespace, httpbin, httpbin_secure, monkeypatch, nosan_server, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory\n>       use 'pytest --fixtures [testpath]' for help on them.\n\n/testbed/tests/conftest.py:28\n______ ERROR at setup of test_use_proxy_from_environment[all_proxy-http] _______\nfile /testbed/tests/test_lowlevel.py, line 285\n  @pytest.mark.parametrize(\"var,scheme\", _proxy_combos)\n  def test_use_proxy_from_environment(httpbin, var, scheme):\nfile /testbed/tests/conftest.py, line 28\n  @pytest.fixture\n  def httpbin(httpbin):\nE       recursive dependency involving fixture 'httpbin' detected\n>       available fixtures: cache, capfd, capfdbinary, caplog, capsys, capsysbinary, doctest_namespace, httpbin, httpbin_secure, monkeypatch, nosan_server, pytestconfig, record_property, record_testsuite_property, record_xml_attribute, recwarn, tmp_path, tmp_path_factory, tmpdir, tmpdir_factory\n>       use 'pytest --fixtures [testpath]' for help on them.\n\n/testbed/tests/conftest.py:28\n______ ERROR at setup of test_use_proxy_from_environment[all_proxy-https] ______\nfile /testbed/tests/test_lowlevel.py, line 285\n  @pytest.mark.parametrize(\"var,scheme\", _proxy_combos)\n  def test_use_proxy_from_environment(httpbin, var, scheme):\nfile /testbed/tests/conftest.py, line 28\n  @pytest.fixture\n  def httpbin(httpbin):\nE       recursive dependency involving fixture 'h\n</output_head>\n<elided_chars>\n142665 characters elided\n</elided_chars>\n<output_tail>\nh_bytestring_host\nERROR tests/test_requests.py::TestRequests::test_time_elapsed_blank\nERROR tests/test_requests.py::TestRequests::test_request_and_response_are_pickleable\nERROR tests/test_requests.py::TestRequests::test_prepared_request_is_pickleable\nERROR tests/test_requests.py::TestRequests::test_prepared_request_with_file_is_pickleable\nERROR tests/test_requests.py::TestRequests::test_prepared_request_with_hook_is_pickleable\nERROR tests/test_requests.py::TestRequests::test_cannot_send_unprepared_requests\nERROR tests/test_requests.py::TestRequests::test_session_pickling\nERROR tests/test_requests.py::TestRequests::test_fixes_1329\nERROR tests/test_requests.py::TestRequests::test_uppercase_scheme_redirect\nERROR tests/test_requests.py::TestRequests::test_header_remove_is_case_insensitive\nERROR tests/test_requests.py::TestRequests::test_params_are_merged_case_sensitive\nERROR tests/test_requests.py::TestRequests::test_header_keys_are_native\nERROR tests/test_requests.py::TestRequests::test_header_validation\nERROR tests/test_requests.py::TestRequests::test_header_value_not_str\nERROR tests/test_requests.py::TestRequests::test_header_no_return_chars\nERROR tests/test_requests.py::TestRequests::test_header_no_leading_space\nERROR tests/test_requests.py::TestRequests::test_can_send_objects_with_files[foo0]\nERROR tests/test_requests.py::TestRequests::test_can_send_objects_with_files[foo1]\nERROR tests/test_requests.py::TestRequests::test_can_send_objects_with_files[files2]\nERROR tests/test_requests.py::TestRequests::test_can_send_file_object_with_non_string_filename\nERROR tests/test_requests.py::TestRequests::test_autoset_header_values_are_native\nERROR tests/test_requests.py::TestRequests::test_auth_is_stripped_on_http_downgrade\nERROR tests/test_requests.py::TestRequests::test_auth_is_retained_for_redirect_on_host\nERROR tests/test_requests.py::TestRequests::test_manual_redirect_with_partial_body_read\nERROR tests/test_requests.py::TestRequests::test_redirect_with_wrong_gzipped_header\nERROR tests/test_requests.py::TestRequests::test_requests_history_is_saved\nERROR tests/test_requests.py::TestRequests::test_json_param_post_content_type_works\nERROR tests/test_requests.py::TestRequests::test_json_param_post_should_not_override_data_param\nERROR tests/test_requests.py::TestRequests::test_response_iter_lines\nERROR tests/test_requests.py::TestRequests::test_response_context_manager\nERROR tests/test_requests.py::TestRequests::test_unconsumed_session_response_closes_connection\nERROR tests/test_requests.py::TestRequests::test_session_close_proxy_clear\nERROR tests/test_requests.py::TestRequests::test_response_json_when_content_is_None\nERROR tests/test_requests.py::TestRequests::test_empty_stream_with_auth_does_not_set_content_length_header\nERROR tests/test_requests.py::TestRequests::test_stream_with_auth_does_not_set_transfer_encoding_header\nERROR tests/test_requests.py::TestRequests::test_chunked_upload_does_not_set_content_length_header\nERROR tests/test_requests.py::TestRequests::test_custom_redirect_mixin\nERROR tests/test_requests.py::TestTimeout::test_stream_timeout\nERROR tests/test_requests.py::TestTimeout::test_invalid_timeout[timeout0-(connect, read)]\nERROR tests/test_requests.py::TestTimeout::test_invalid_timeout[foo-must be an int, float or None]\nERROR tests/test_requests.py::TestTimeout::test_none_timeout[None]\nERROR tests/test_requests.py::TestTimeout::test_none_timeout[timeout1]\nERROR tests/test_requests.py::TestTimeout::test_read_timeout[timeout0]\nERROR tests/test_requests.py::TestTimeout::test_read_timeout[timeout1]\nERROR tests/test_requests.py::TestTimeout::test_encoded_methods\nERROR tests/test_requests.py::test_requests_are_updated_each_time\nERROR tests/test_requests.py::test_urllib3_retries\nERROR tests/test_requests.py::test_urllib3_pool_connection_closed\nERROR tests/test_requests.py::TestPreparingURLs::test_redirecting_to_bad_url[http://localhost:-1-InvalidURL]\nERROR tests/test_requests.py::TestPreparingURLs::test_post_json_nan\nERROR tests/test_requests.py::TestPreparingURLs::test_json_decode_compatibility\nERROR tests/test_utils.py::test_should_bypass_proxies_pass_only_hostname[http://172.16.1.1/-172.16.1.1]\nERROR tests/test_utils.py::test_should_bypass_proxies_pass_only_hostname[http://172.16.1.1:5000/-172.16.1.1]\nERROR tests/test_utils.py::test_should_bypass_proxies_pass_only_hostname[http://user:pass@172.16.1.1-172.16.1.1]\nERROR tests/test_utils.py::test_should_bypass_proxies_pass_only_hostname[http://user:pass@172.16.1.1:5000-172.16.1.1]\nERROR tests/test_utils.py::test_should_bypass_proxies_pass_only_hostname[http://hostname/-hostname]\nERROR tests/test_utils.py::test_should_bypass_proxies_pass_only_hostname[http://hostname:5000/-hostname]\nERROR tests/test_utils.py::test_should_bypass_proxies_pass_only_hostname[http://user:pass@hostname-hostname]\nERROR tests/test_utils.py::test_should_bypass_proxies_pass_only_hostname[http://user:pass@hostname:5000-hostname]\n380 passed, 12 skipped, 1 xfailed, 176 errors in 32.99s\n\n</output_tail>"
+    },
+    {
+      "role": "assistant",
+      "content": "THOUGHT: The fix is implemented in `requests/models.py` by adding ASCII hostname label validation in `prepare_url`, and manual reproduction confirms that `http://.example.com` now raises `requests.exceptions.InvalidURL: URL has an invalid label.` as desired. The full test run shows many environment-related errors (missing fixtures/mocker/httpbin), but compilation and core behavior are correct. I\u2019ll now submit the changes.\n\n```bash\ncd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```",
+      "extra": {
+        "response": {
+          "id": "chatcmpl-CfEAzmKB5t7zNHWTHw4yagWIC2FjJ",
+          "choices": [
+            {
+              "finish_reason": "stop",
+              "index": 0,
+              "logprobs": null,
+              "message": {
+                "content": "THOUGHT: The fix is implemented in `requests/models.py` by adding ASCII hostname label validation in `prepare_url`, and manual reproduction confirms that `http://.example.com` now raises `requests.exceptions.InvalidURL: URL has an invalid label.` as desired. The full test run shows many environment-related errors (missing fixtures/mocker/httpbin), but compilation and core behavior are correct. I\u2019ll now submit the changes.\n\n```bash\ncd /testbed && echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && git add -A && git diff --cached\n```",
+                "role": "assistant",
+                "function_call": null,
+                "tool_calls": null,
+                "refusal": null,
+                "audio": null,
+                "annotations": []
+              }
+            }
+          ],
+          "created": 1763941977,
+          "model": "gpt-5.1-2025-11-13",
+          "object": "chat.completion",
+          "system_fingerprint": null,
+          "usage": {
+            "prompt_tokens": 15333,
+            "completion_tokens": 239,
+            "total_tokens": 15572,
+            "completion_tokens_details": {
+              "accepted_prediction_tokens": 0,
+              "audio_tokens": 0,
+              "reasoning_tokens": 116,
+              "rejected_prediction_tokens": 0
+            },
+            "prompt_tokens_details": {
+              "audio_tokens": 0,
+              "cached_tokens": 12672
+            }
+          },
+          "service_tier": "default"
+        },
+        "cost": 0.0073002499999999994
+      }
+    },
+    {
+      "role": "user",
+      "content": "diff --git a/requests/models.py b/requests/models.py\nindex e7d292d5..f47055ad 100644\n--- a/requests/models.py\n+++ b/requests/models.py\n@@ -394,11 +394,34 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):\n         if not host:\n             raise InvalidURL(\"Invalid URL %r: No host supplied\" % url)\n \n+        # Determine if the host is ASCII-only.\n+        is_ascii = unicode_is_ascii(host)\n+\n+        # For ASCII hosts, perform basic label validation to catch obvious\n+        # errors (such as empty labels or labels that are too long) early,\n+        # instead of relying on deeper layers (e.g. urllib3) to fail later.\n+        # This mirrors the kinds of conditions that IDNA enforcement would\n+        # reject (\"label empty or too long\") while still allowing a trailing\n+        # root label (e.g. \"example.com.\").\n+        if is_ascii:\n+            labels = host.split(u'.')\n+            if labels:\n+                # All labels except a possible trailing root label must be\n+                # non-empty and no longer than 63 characters.\n+                for label in labels[:-1]:\n+                    if not label or len(label) > 63:\n+                        raise InvalidURL('URL has an invalid label.')\n+                # Final label may be empty (root label) but, if present,\n+                # must also respect the length limit.\n+                last = labels[-1]\n+                if last and len(last) > 63:\n+                    raise InvalidURL('URL has an invalid label.')\n+\n         # In general, we want to try IDNA encoding the hostname if the string contains\n         # non-ASCII characters. This allows users to automatically get the correct IDNA\n         # behaviour. For strings containing only ASCII characters, we need to also verify\n         # it doesn't start with a wildcard (*), before allowing the unencoded hostname.\n-        if not unicode_is_ascii(host):\n+        if not is_ascii:\n             try:\n                 host = self._get_idna_encoded_host(host)\n             except UnicodeError:\n"
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1",
+  "instance_id": "psf__requests-5414"
+}
